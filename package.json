@@ -1,0 +1,37 @@
+{
+  "name": "codepen-mcp",
+  "version": "2.0.0",
+  "description": "MCP server for CodePen via Chrome extension bridge (SignalR)",
+  "type": "module",
+  "bin": {
+    "codepen-mcp": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/index.js",
+    "clean": "rimraf dist",
+    "build:ext": "node -e \"require('fs').copyFileSync('node_modules/@microsoft/signalr/dist/browser/signalr.min.js','extension/lib/signalr.min.js')\" && echo Extension built",
+    "build:all": "npm run build && npm run build:ext",
+    "test:client": "tsx test/client.ts",
+    "test:list": "tsx test/client.ts --list",
+    "test:call": "tsx test/client.ts --call"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@microsoft/signalr": "^10.0.0",
+    "@types/node": "^22.0.0",
+    "rimraf": "^6.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

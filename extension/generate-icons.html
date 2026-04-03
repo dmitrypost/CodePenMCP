@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<body>
+<canvas id="c"></canvas>
+<script>
+// Open this file in a browser, right-click each image to save
+const sizes = [16, 32, 48, 128];
+sizes.forEach(size => {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Background
+  ctx.fillStyle = '#1e1f26';
+  ctx.beginPath();
+  ctx.roundRect(0, 0, size, size, size * 0.18);
+  ctx.fill();
+
+  // CP text
+  ctx.fillStyle = '#47cf73';
+  ctx.font = `bold ${size * 0.42}px system-ui`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('CP', size / 2, size / 2 - size * 0.05);
+
+  // MCP dot
+  ctx.fillStyle = '#ffdd57';
+  ctx.beginPath();
+  ctx.arc(size * 0.75, size * 0.78, size * 0.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  const img = document.createElement('img');
+  img.src = canvas.toDataURL('image/png');
+  img.title = `icon${size}.png`;
+  img.style.margin = '10px';
+  img.style.border = '1px solid #ccc';
+  document.body.appendChild(img);
+
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = `icon${size}.png`;
+  a.textContent = `Download icon${size}.png`;
+  a.style.display = 'block';
+  document.body.appendChild(a);
+});
+</script>
+</body>
+</html>

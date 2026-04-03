@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Bridge</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <span class="logo">CP</span>
+      <span class="title">MCP Bridge</span>
+    </div>
+    <div class="status-dot" id="statusDot"></div>
+  </div>
+
+  <div class="toggle-row">
+    <label class="toggle">
+      <input aria-label="On/OFF" type="checkbox" id="toggleSwitch" />
+      <span class="slider"></span>
+    </label>
+    <span id="toggleLabel" class="toggle-label">OFF</span>
+  </div>
+
+  <div class="info-row" id="connInfo">Disconnected</div>
+
+  <div class="log-header">
+    <span>Event Log</span>
+    <button id="clearLog" class="btn-clear" title="Clear log">Clear</button>
+  </div>
+
+  <div class="log" id="logContainer">
+    <div class="log-empty">No events yet</div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

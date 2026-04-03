@@ -1,0 +1,25 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Session data (contains auth cookies)
+.codepen-mcp-session/
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# Edge debug profile
+.edge-debug-profile/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Env
+.env
+.env.*
+
+# Downloads from export tool
+*.zip
