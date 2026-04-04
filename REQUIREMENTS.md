@@ -72,7 +72,7 @@ The extension icon opens a dropdown with:
 - **Status indicator** — green (connected), yellow (connecting), grey (off)
 - **Event log** — scrollable list showing commands received, results sent, errors
 
-## Tools (20 total)
+## Tools (22 total)
 
 ### Status & Session (2 tools)
 
@@ -80,6 +80,13 @@ The extension icon opens a dropdown with:
 |------|-------------|
 | `status` | Check if the extension is connected |
 | `close` | Navigate away, ending the session |
+
+### Tab Routing (2 tools)
+
+| Tool | Description |
+|------|-------------|
+| `list_tabs` | List all open CodePen tabs and show which one MCP will target |
+| `switch_tab` | Select which open CodePen tab MCP commands should target |
 
 ### Pen CRUD (6 tools)
 

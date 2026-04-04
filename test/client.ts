@@ -58,6 +58,7 @@ async function listTools(client: Client): Promise<void> {
   for (const tool of tools) {
     const prefix = tool.name.split("_")[0];
     const group = prefix === "login" || prefix === "close" || prefix === "status" ? "auth"
+      : tool.name === "list_tabs" || tool.name === "switch_tab" ? "tabs"
       : prefix === "set" || prefix === "add" || prefix === "change" ? "settings"
       : prefix === "fork" || prefix === "export" || prefix === "screenshot" || prefix === "console" || prefix === "run" ? "actions"
       : prefix === "oembed" || prefix === "prefill" || prefix === "search" ? "api"

@@ -11,6 +11,7 @@ const HUB_URL = "http://127.0.0.1:3456/codepen-hub";
 const MAX_LOG = 200;
 const KEEPALIVE_ALARM = "keepalive";
 const KEEPALIVE_INTERVAL = 0.4; // minutes (~24s, under the 30s kill threshold)
+const BUILD_METADATA_URL = chrome.runtime.getURL("build.json");
 
 let connection = null;
 let enabled = false;
@@ -18,6 +19,8 @@ let log = [];
 let stateLoaded = false;
 let lifecycleOp = Promise.resolve();
 let lastReadyTabId = null;
+let selectedTabId = null;
+let loadedBuildId = null;
 
 // ─── Logging ────────────────────────────────────────────────────────────────
 
@@ -41,9 +44,11 @@ function addLog(level, message) {
 
 async function loadState() {
   if (stateLoaded) return;
-  const data = await chrome.storage.local.get(["enabled", "log"]);
+  const data = await chrome.storage.local.get(["enabled", "log", "selectedTabId"]);
   enabled = data.enabled ?? false;
   log = data.log ?? [];
+  selectedTabId = data.selectedTabId ?? null;
+  loadedBuildId = await readBuildId();
   stateLoaded = true;
 
   if (enabled) {
@@ -54,6 +59,42 @@ async function loadState() {
 
 async function saveEnabled() {
   await chrome.storage.local.set({ enabled });
+}
+
+async function saveSelectedTabId() {
+  await chrome.storage.local.set({ selectedTabId });
+}
+
+async function readBuildId() {
+  try {
+    const response = await fetch(`${BUILD_METADATA_URL}?t=${Date.now()}`, {
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+
+    const data = await response.json();
+    return typeof data.buildId === "string" ? data.buildId : null;
+  } catch {
+    return null;
+  }
+}
+
+async function maybeReloadUpdatedExtension() {
+  const currentBuildId = await readBuildId();
+  if (!currentBuildId) return false;
+
+  if (!loadedBuildId) {
+    loadedBuildId = currentBuildId;
+    return false;
+  }
+
+  if (currentBuildId !== loadedBuildId) {
+    addLog("info", `Detected updated extension build ${currentBuildId}. Reloading extension...`);
+    chrome.runtime.reload();
+    return true;
+  }
+
+  return false;
 }
 
 async function setEnabled(nextEnabled) {
@@ -92,10 +133,15 @@ function stopKeepAlive() {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === KEEPALIVE_ALARM) {
-    // Worker woke up — make sure we're still connected if enabled
-    if (enabled && (!connection || connection.state !== signalR.HubConnectionState.Connected)) {
-      void connect();
-    }
+    void maybeReloadUpdatedExtension().then((reloaded) => {
+      if (reloaded) return;
+
+      // Worker woke up — make sure we're still connected if enabled
+      if (enabled && (!connection || connection.state !== signalR.HubConnectionState.Connected)) {
+        void connect();
+      }
+    });
+
   }
 });
 
@@ -236,6 +282,18 @@ function hasReadablePenContent(result) {
   return Boolean(result) && [result.html, result.css, result.js].some((value) => typeof value === "string" && value.length > 0);
 }
 
+function toTabSummary(tab) {
+  return {
+    id: tab.id,
+    windowId: tab.windowId,
+    title: tab.title || "",
+    url: tab.url || "",
+    active: Boolean(tab.active),
+    selected: tab.id === selectedTabId,
+    ready: tab.id === lastReadyTabId,
+  };
+}
+
 async function listCodePenTabs() {
   const allTabs = await chrome.tabs.query({});
   const allCodePenTabs = allTabs.filter((tab) => isCodePenUrl(tab.url));
@@ -247,6 +305,18 @@ async function listCodePenTabs() {
     seen.add(tab.id);
     candidates.push(tab);
   };
+
+  if (selectedTabId) {
+    try {
+      const selectedTab = await chrome.tabs.get(selectedTabId);
+      if (isCodePenUrl(selectedTab.url)) {
+        pushCandidate(selectedTab);
+      }
+    } catch {
+      selectedTabId = null;
+      void saveSelectedTabId();
+    }
+  }
 
   if (lastReadyTabId) {
     try {
@@ -285,6 +355,35 @@ async function listCodePenTabs() {
   return candidates;
 }
 
+async function listCodePenTabSummaries() {
+  const tabs = await chrome.tabs.query({});
+  return tabs
+    .filter((tab) => isCodePenUrl(tab.url))
+    .map(toTabSummary);
+}
+
+async function selectCodePenTab(tabId, activate = true) {
+  const tab = await chrome.tabs.get(tabId);
+  if (!isCodePenUrl(tab.url)) {
+    throw new Error(`Tab ${tabId} is not a CodePen tab.`);
+  }
+
+  selectedTabId = tabId;
+  await saveSelectedTabId();
+
+  if (activate) {
+    await chrome.tabs.update(tabId, { active: true });
+    if (typeof tab.windowId === "number") {
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    }
+  }
+
+  return {
+    selectedTabId,
+    tab: toTabSummary(await chrome.tabs.get(tabId)),
+  };
+}
+
 async function sendMessageToTab(tabId, command, args) {
   return chrome.tabs.sendMessage(tabId, {
     type: "mcp-command",
@@ -301,6 +400,14 @@ async function injectContentScript(tabId) {
 }
 
 async function sendToContent(command, args) {
+  if (command === "list_tabs") {
+    return { tabs: await listCodePenTabSummaries() };
+  }
+
+  if (command === "switch_tab") {
+    return selectCodePenTab(args.tabId, args.activate !== false);
+  }
+
   const tabs = await listCodePenTabs();
   if (tabs.length === 0) {
     return { error: "No CodePen tab found. Open codepen.io/editor/pen in a tab." };
@@ -337,6 +444,8 @@ async function sendToContent(command, args) {
         const response = await sendMessageToTab(candidate.id, command, args);
         if (command !== "read_pen" || hasReadablePenContent(response) || isEditorCodePenPath(candidate.url)) {
           lastReadyTabId = candidate.id;
+          selectedTabId = candidate.id;
+          void saveSelectedTabId();
           return response;
         }
       } catch (err) {
@@ -350,6 +459,8 @@ async function sendToContent(command, args) {
       const response = await sendMessageToTab(candidate.id, command, args);
       if (command !== "read_pen" || hasReadablePenContent(response) || isEditorCodePenPath(candidate.url)) {
         lastReadyTabId = candidate.id;
+        selectedTabId = candidate.id;
+        void saveSelectedTabId();
         return response;
       }
 
@@ -371,6 +482,7 @@ function getStatus() {
     enabled,
     connected: connection !== null && connection.state === signalR.HubConnectionState.Connected,
     hubUrl: HUB_URL,
+    selectedTabId,
   };
 }
 
@@ -403,6 +515,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "content-ready":
         if (sender.tab?.id && msg.editor) {
           lastReadyTabId = sender.tab.id;
+          if (!selectedTabId) {
+            selectedTabId = sender.tab.id;
+            await saveSelectedTabId();
+          }
         }
         addLog("info", `Content script ready: ${msg.url}`);
         return undefined;
@@ -423,3 +539,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // ─── Init ───────────────────────────────────────────────────────────────────
 
 loadState();
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === lastReadyTabId) {
+    lastReadyTabId = null;
+  }
+
+  if (tabId === selectedTabId) {
+    selectedTabId = null;
+    void saveSelectedTabId();
+  }
+});
