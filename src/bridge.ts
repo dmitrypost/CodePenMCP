@@ -11,11 +11,18 @@ import http from "http";
 const PORT = 3456;
 const BRIDGE_ORIGIN = `http://127.0.0.1:${PORT}`;
 const CORS_ORIGIN = "*";
+const MAX_EVENT_LOG = 200;
 
 type PendingRequest = {
   resolve: (value: any) => void;
   reject: (reason: any) => void;
   timer: ReturnType<typeof setTimeout>;
+};
+
+type BridgeEvent = {
+  time: string;
+  event: string;
+  detail?: string;
 };
 
 // ─── Minimal SignalR Hub Server ─────────────────────────────────────────────
@@ -32,12 +39,43 @@ let handshakeComplete = false;
 let connectionId = "ext-conn-1";
 let pingInterval: ReturnType<typeof setInterval> | null = null;
 let bridgeMode: "local" | "proxy" = "local";
+let lastNegotiatedAt: number | null = null;
+let lastHandshakeAt: number | null = null;
+const eventLog: BridgeEvent[] = [];
 
 // Inbound message buffer from extension (posted via /codepen-hub)
 let inboundResolve: (() => void) | null = null;
 
 export function getBridgeMode(): "local" | "proxy" {
   return bridgeMode;
+}
+
+function addBridgeEvent(event: string, detail?: string) {
+  eventLog.push({
+    time: new Date().toISOString(),
+    event,
+    detail,
+  });
+
+  if (eventLog.length > MAX_EVENT_LOG) {
+    eventLog.shift();
+  }
+}
+
+function getBridgeDiagnostics() {
+  return {
+    ok: true,
+    connected: handshakeComplete,
+    negotiated,
+    bridgeMode,
+    connectionId,
+    lastNegotiatedAt: lastNegotiatedAt ? new Date(lastNegotiatedAt).toISOString() : null,
+    lastHandshakeAt: lastHandshakeAt ? new Date(lastHandshakeAt).toISOString() : null,
+    handshakeLatencyMs:
+      lastNegotiatedAt && lastHandshakeAt ? Math.max(0, lastHandshakeAt - lastNegotiatedAt) : null,
+    pendingRequests: pending.size,
+    recentEvents: eventLog.slice(-50),
+  };
 }
 
 export async function isExtensionConnected(): Promise<boolean> {
@@ -49,7 +87,7 @@ export async function isExtensionConnected(): Promise<boolean> {
   return handshakeComplete;
 }
 
-async function getRemoteHealth(): Promise<{ ok: boolean; connected: boolean }> {
+async function getRemoteHealth(): Promise<{ ok: boolean; connected: boolean; [key: string]: unknown }> {
   const response = await fetch(`${BRIDGE_ORIGIN}/health`);
   if (!response.ok) {
     throw new Error(`Bridge health check failed with status ${response.status}`);
@@ -89,6 +127,7 @@ function stopServerPing() {
 
 function startServerPing() {
   stopServerPing();
+  addBridgeEvent("ping:start");
   pingInterval = setInterval(() => {
     if (handshakeComplete) {
       sendToClient({ type: 6 });
@@ -100,6 +139,7 @@ function resetClientState() {
   handshakeComplete = false;
   clientMessages = [];
   stopServerPing();
+  addBridgeEvent("client:reset");
 
   if (clientResponse) {
     try {
@@ -157,6 +197,14 @@ export function execute(
   return executeLocal(command, args, timeoutMs);
 }
 
+export async function getBridgeHealth(): Promise<Record<string, unknown>> {
+  if (bridgeMode === "proxy") {
+    return getRemoteHealth();
+  }
+
+  return getBridgeDiagnostics();
+}
+
 function sendToClient(msg: object) {
   const frame = JSON.stringify(msg) + "\x1e"; // SignalR record separator
   clientMessages.push(frame);
@@ -199,6 +247,25 @@ function handleCommandResult(id: string, resultJson: string) {
   }
 }
 
+function completeHandshake(detail = "inline") {
+  if (!negotiated) {
+    return false;
+  }
+
+  if (!handshakeComplete) {
+    handshakeComplete = true;
+    lastHandshakeAt = Date.now();
+    addBridgeEvent(
+      "handshake:complete",
+      `${detail}${lastNegotiatedAt ? ` (${lastHandshakeAt - lastNegotiatedAt}ms)` : ""}`,
+    );
+    console.error("[bridge] SignalR handshake complete");
+    startServerPing();
+  }
+
+  return true;
+}
+
 // ─── HTTP Server ────────────────────────────────────────────────────────────
 
 function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -222,6 +289,8 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     resetClientState();
     negotiated = true;
     connectionId = "ext-conn-" + Date.now();
+    lastNegotiatedAt = Date.now();
+    addBridgeEvent("negotiate", connectionId);
     console.error(`[bridge] Extension negotiated (connectionId: ${connectionId})`);
     res.writeHead(200, {
       "Content-Type": "application/json",
@@ -241,6 +310,18 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
 
   // ─── Long Polling GET — extension waits for messages ────────────────────
   if (path === "/codepen-hub" && req.method === "GET") {
+    addBridgeEvent("poll:get", clientMessages.length > 0 ? "flush" : "wait");
+
+    if (!handshakeComplete) {
+      res.writeHead(200, {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Access-Control-Allow-Origin": CORS_ORIGIN,
+        "Access-Control-Allow-Headers": "*",
+      });
+      res.end("");
+      return;
+    }
+
     // If we have queued messages, send immediately
     if (clientMessages.length > 0) {
       const data = clientMessages.join("");
@@ -292,21 +373,33 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
     let body = "";
     req.on("data", (chunk) => { body += chunk; });
     req.on("end", () => {
+      const frames = body.split("\x1e").filter(Boolean);
+
+      addBridgeEvent("poll:post", `${frames.length} frame(s)`);
+
+      for (const frame of frames) {
+        try {
+          const msg = JSON.parse(frame);
+
+          if (msg.protocol === "json") {
+            if (completeHandshake("post-response")) {
+              sendRawToClient("{}\x1e");
+            }
+            continue;
+          }
+
+          handleInbound(msg);
+        } catch {
+          addBridgeEvent("poll:post:parse-error");
+        }
+      }
+
       res.writeHead(200, {
         "Content-Type": "text/plain",
         "Access-Control-Allow-Origin": CORS_ORIGIN,
         "Access-Control-Allow-Headers": "*",
       });
       res.end("");
-
-      // Parse SignalR frames (delimited by \x1e)
-      const frames = body.split("\x1e").filter(Boolean);
-      for (const frame of frames) {
-        try {
-          const msg = JSON.parse(frame);
-          handleInbound(msg);
-        } catch {}
-      }
     });
     return;
   }
@@ -315,6 +408,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
   if (path === "/codepen-hub" && req.method === "DELETE") {
     console.error("[bridge] Extension disconnected");
     negotiated = false;
+    addBridgeEvent("disconnect");
     resetClientState();
     res.writeHead(200, {
       "Access-Control-Allow-Origin": CORS_ORIGIN,
@@ -326,7 +420,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
   // ─── Health check ───────────────────────────────────────────────────────
   if (path === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, connected: handshakeComplete }));
+    res.end(JSON.stringify(getBridgeDiagnostics()));
     return;
   }
 
@@ -370,16 +464,7 @@ function handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
 function handleInbound(msg: any) {
   // Handshake response
   if (msg.protocol === "json") {
-    if (!negotiated) {
-      return;
-    }
-
-    if (!handshakeComplete) {
-      handshakeComplete = true;
-      console.error("[bridge] SignalR handshake complete");
-      sendRawToClient("{}\x1e");
-      startServerPing();
-    }
+    completeHandshake("queued-response");
     return;
   }
 
@@ -387,6 +472,7 @@ function handleInbound(msg: any) {
   if (msg.type === 1 && msg.target === "CommandResult") {
     const [id, resultJson] = msg.arguments || [];
     if (id && resultJson) {
+      addBridgeEvent("command:result", String(id));
       handleCommandResult(id, resultJson);
     }
     return;
@@ -394,6 +480,7 @@ function handleInbound(msg: any) {
 
   // type 6 = Ping
   if (msg.type === 6) {
+    addBridgeEvent("ping:recv");
     sendToClient({ type: 6 }); // Pong
     return;
   }
@@ -410,6 +497,7 @@ export function startBridge(): Promise<"local" | "proxy"> {
     server = http.createServer(handleRequest);
     server.listen(PORT, "127.0.0.1", () => {
       bridgeMode = "local";
+      addBridgeEvent("server:start", `${BRIDGE_ORIGIN}/codepen-hub`);
       console.error(`[bridge] SignalR hub listening on http://127.0.0.1:${PORT}/codepen-hub`);
       settled = true;
       resolve("local");
@@ -425,6 +513,7 @@ export function startBridge(): Promise<"local" | "proxy"> {
           if (health.ok) {
             bridgeMode = "proxy";
             server = null;
+            addBridgeEvent("server:proxy", `${BRIDGE_ORIGIN}/codepen-hub`);
             settled = true;
             console.error(`[bridge] Reusing existing bridge at ${BRIDGE_ORIGIN}/codepen-hub`);
             resolve("proxy");

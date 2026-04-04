@@ -24,6 +24,11 @@ let lastReadyTabId = null;
 let selectedTabId = null;
 let loadedBuildId = null;
 let reconnectTimer = null;
+let connectAttemptStartedAt = null;
+let lastConnectedAt = null;
+let lastConnectDurationMs = null;
+let lastDisconnectedAt = null;
+let lastConnectionError = null;
 
 // ─── Logging ────────────────────────────────────────────────────────────────
 
@@ -41,6 +46,17 @@ function addLog(level, message) {
 
   // Notify popup if open
   chrome.runtime.sendMessage({ type: "log-entry", entry }).catch(() => {});
+}
+
+function getConnectionMetrics() {
+  return {
+    connectAttemptStartedAt,
+    lastConnectedAt,
+    lastConnectDurationMs,
+    lastDisconnectedAt,
+    lastConnectionError,
+    reconnectScheduled: Boolean(reconnectTimer),
+  };
 }
 
 // ─── State persistence ──────────────────────────────────────────────────────
@@ -74,6 +90,7 @@ function scheduleReconnect(delayMs = FAST_RETRY_DELAY_MS) {
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
+    addLog("info", `Retrying connection after ${delayMs}ms`);
     void connect();
   }, delayMs);
 }
@@ -207,6 +224,8 @@ async function connect() {
     }
 
     addLog("info", `Connecting to ${HUB_URL}...`);
+    connectAttemptStartedAt = new Date().toISOString();
+    lastConnectionError = null;
 
     const currentConnection = buildConnection();
     connection = currentConnection;
@@ -234,11 +253,16 @@ async function connect() {
     });
 
     currentConnection.onreconnected(() => {
-      addLog("info", "Reconnected to MCP server");
+      lastConnectedAt = new Date().toISOString();
+      if (connectAttemptStartedAt) {
+        lastConnectDurationMs = Date.now() - Date.parse(connectAttemptStartedAt);
+      }
+      addLog("info", `Reconnected to MCP server in ${lastConnectDurationMs ?? 0}ms`);
       broadcastStatus();
     });
 
     currentConnection.onclose(() => {
+      lastDisconnectedAt = new Date().toISOString();
       addLog("warn", "Disconnected from MCP server");
       if (connection === currentConnection) {
         connection = null;
@@ -255,10 +279,18 @@ async function connect() {
         return;
       }
 
-      addLog("info", "Connected to MCP server");
+      lastConnectedAt = new Date().toISOString();
+      lastConnectDurationMs = connectAttemptStartedAt
+        ? Date.now() - Date.parse(connectAttemptStartedAt)
+        : null;
+      addLog("info", `Connected to MCP server in ${lastConnectDurationMs ?? 0}ms`);
       broadcastStatus();
     } catch (err) {
-      addLog("error", `Connection failed: ${err.message}`);
+      lastConnectionError = err.message;
+      const elapsed = connectAttemptStartedAt
+        ? Date.now() - Date.parse(connectAttemptStartedAt)
+        : null;
+      addLog("error", `Connection failed${elapsed !== null ? ` after ${elapsed}ms` : ""}: ${err.message}`);
       if (connection === currentConnection) {
         connection = null;
       }
@@ -436,6 +468,14 @@ async function sendToContent(command, args) {
     return selectCodePenTab(args.tabId, args.activate !== false);
   }
 
+  if (command === "get_log") {
+    return {
+      status: getStatus(),
+      metrics: getConnectionMetrics(),
+      log,
+    };
+  }
+
   const tabs = await listCodePenTabs();
   if (tabs.length === 0) {
     return { error: "No CodePen tab found. Open codepen.io/editor/pen in a tab." };
@@ -511,6 +551,7 @@ function getStatus() {
     connected: connection !== null && connection.state === signalR.HubConnectionState.Connected,
     hubUrl: HUB_URL,
     selectedTabId,
+    metrics: getConnectionMetrics(),
   };
 }
 

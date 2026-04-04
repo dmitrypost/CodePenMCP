@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { execute, getBridgeMode, isExtensionConnected } from "../bridge.js";
+import { execute, getBridgeHealth, getBridgeMode, isExtensionConnected } from "../bridge.js";
 import { textContent } from "../types.js";
 
 export function registerAuthTools(server: McpServer): void {
@@ -35,6 +35,41 @@ export function registerAuthTools(server: McpServer): void {
     async () => {
       await execute("navigate", { url: "about:blank" });
       return textContent("Session closed.");
+    },
+  );
+
+  server.registerTool(
+    "get_log",
+    {
+      description: "Get timestamped extension and bridge connection logs for debugging startup and reconnect delays.",
+      inputSchema: {},
+    },
+    async () => {
+      const bridge = await getBridgeHealth().catch((error) => ({
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+
+      const connected = await isExtensionConnected().catch(() => false);
+      const extension = connected
+        ? await execute("get_log").catch((error) => ({
+          error: error instanceof Error ? error.message : String(error),
+        }))
+        : {
+          error: "Extension not connected to the current bridge instance.",
+        };
+
+      return textContent(
+        JSON.stringify(
+          {
+            bridgeMode: getBridgeMode(),
+            bridge,
+            extension,
+          },
+          null,
+          2,
+        ),
+      );
     },
   );
 }

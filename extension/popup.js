@@ -70,7 +70,7 @@ function renderLog(entries) {
     .slice()
     .reverse()
     .map((e) => {
-      const t = e.time.split("T")[1]?.split(".")[0] || "";
+      const t = formatTimestamp(e.time);
       const msg = e.message.length > 200 ? e.message.slice(0, 200) + "..." : e.message;
       return `<div class="log-entry ${e.level}"><span class="time">${t}</span>${escapeHtml(msg)}</div>`;
     })
@@ -82,7 +82,7 @@ function appendLogEntry(entry) {
   const empty = logContainer.querySelector(".log-empty");
   if (empty) empty.remove();
 
-  const t = entry.time.split("T")[1]?.split(".")[0] || "";
+  const t = formatTimestamp(entry.time);
   const msg = entry.message.length > 200 ? entry.message.slice(0, 200) + "..." : entry.message;
   const div = document.createElement("div");
   div.className = `log-entry ${entry.level}`;
@@ -93,6 +93,23 @@ function appendLogEntry(entry) {
   while (logContainer.children.length > 100) {
     logContainer.lastElementChild.remove();
   }
+}
+
+function formatTimestamp(value) {
+  if (!value) return "";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleTimeString([], {
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+  });
 }
 
 function escapeHtml(str) {
