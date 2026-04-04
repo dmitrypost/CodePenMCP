@@ -12,6 +12,8 @@ const MAX_LOG = 200;
 const KEEPALIVE_ALARM = "keepalive";
 const KEEPALIVE_INTERVAL = 0.4; // minutes (~24s, under the 30s kill threshold)
 const BUILD_METADATA_URL = chrome.runtime.getURL("build.json");
+const FAST_RETRY_DELAY_MS = 750;
+const RECONNECT_DELAYS_MS = [0, 250, 1000, 2000, 5000];
 
 let connection = null;
 let enabled = false;
@@ -21,6 +23,7 @@ let lifecycleOp = Promise.resolve();
 let lastReadyTabId = null;
 let selectedTabId = null;
 let loadedBuildId = null;
+let reconnectTimer = null;
 
 // ─── Logging ────────────────────────────────────────────────────────────────
 
@@ -55,6 +58,24 @@ async function loadState() {
     startKeepAlive();
     void connect();
   }
+}
+
+function clearReconnectTimer() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+}
+
+function scheduleReconnect(delayMs = FAST_RETRY_DELAY_MS) {
+  if (!enabled || reconnectTimer || isConnectionActive(connection)) {
+    return;
+  }
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    void connect();
+  }, delayMs);
 }
 
 async function saveEnabled() {
@@ -113,6 +134,7 @@ async function setEnabled(nextEnabled) {
     broadcastStatus();
     void connect();
   } else {
+    clearReconnectTimer();
     stopKeepAlive();
     await disconnect();
     return getStatus();
@@ -149,8 +171,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 function buildConnection() {
   return new signalR.HubConnectionBuilder()
-    .withUrl(HUB_URL)
-    .withAutomaticReconnect([0, 1000, 2000, 5000, 10000])
+    .withUrl(HUB_URL, {
+      transport: signalR.HttpTransportType.LongPolling,
+    })
+    .withAutomaticReconnect(RECONNECT_DELAYS_MS)
     .configureLogging(signalR.LogLevel.Warning)
     .build();
 }
@@ -175,6 +199,7 @@ async function connect() {
   return runLifecycleStep(async () => {
     if (!enabled) return;
     if (isConnectionActive(connection)) return;
+    clearReconnectTimer();
 
     // Tear down stale connection object
     if (connection && connection.state === signalR.HubConnectionState.Disconnected) {
@@ -219,6 +244,7 @@ async function connect() {
         connection = null;
       }
       broadcastStatus();
+      scheduleReconnect();
     });
 
     try {
@@ -237,12 +263,14 @@ async function connect() {
         connection = null;
       }
       broadcastStatus();
+      scheduleReconnect();
     }
   });
 }
 
 async function disconnect() {
   return runLifecycleStep(async () => {
+    clearReconnectTimer();
     const currentConnection = connection;
 
     if (currentConnection) {
@@ -499,6 +527,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     switch (msg.type) {
       case "get-status":
+        if (enabled && !isConnectionActive(connection)) {
+          void connect();
+        }
         return { ...getStatus(), log };
 
       case "toggle":
@@ -539,6 +570,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // ─── Init ───────────────────────────────────────────────────────────────────
 
 loadState();
+
+chrome.runtime.onStartup.addListener(() => {
+  void loadState().then(() => {
+    if (enabled) {
+      startKeepAlive();
+      void connect();
+    }
+  });
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  void loadState().then(() => {
+    if (enabled) {
+      startKeepAlive();
+      void connect();
+    }
+  });
+});
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (tabId === lastReadyTabId) {
