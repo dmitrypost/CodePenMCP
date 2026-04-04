@@ -16,12 +16,14 @@
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { mkdir, writeFile } from "fs/promises";
 import * as readline from "readline";
 import path from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_PATH = path.resolve(__dirname, "..", "dist", "index.js");
+const OUTPUT_DIR = path.resolve(__dirname, "..", "test-output");
 
 // ─── Colors ──────────────────────────────────────────────────────────────────
 
@@ -48,6 +50,39 @@ function normalizeToolName(name: string): string {
   return name.startsWith("codepen_") ? name.slice("codepen_".length) : name;
 }
 
+function getImageExtension(mimeType: string): string {
+  switch (mimeType) {
+    case "image/png":
+      return "png";
+    case "image/jpeg":
+      return "jpg";
+    case "image/webp":
+      return "webp";
+    case "image/gif":
+      return "gif";
+    default:
+      return "bin";
+  }
+}
+
+async function writeImageBlockToFile(
+  toolName: string,
+  mimeType: string,
+  base64Data: string,
+  index: number,
+): Promise<string> {
+  await mkdir(OUTPUT_DIR, { recursive: true });
+
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const extension = getImageExtension(mimeType);
+  const suffix = index > 0 ? `-${index + 1}` : "";
+  const fileName = `${toolName}-${timestamp}${suffix}.${extension}`;
+  const filePath = path.join(OUTPUT_DIR, fileName);
+
+  await writeFile(filePath, Buffer.from(base64Data, "base64"));
+  return filePath;
+}
+
 // ─── Tool listing ────────────────────────────────────────────────────────────
 
 async function listTools(client: Client): Promise<void> {
@@ -59,6 +94,16 @@ async function listTools(client: Client): Promise<void> {
     const prefix = tool.name.split("_")[0];
     const group = prefix === "login" || prefix === "close" || prefix === "status" ? "auth"
       : tool.name === "list_tabs" || tool.name === "switch_tab" ? "tabs"
+      : tool.name === "list_files"
+        || tool.name === "list_open_tabs"
+        || tool.name === "get_active_file"
+        || tool.name === "set_active_file"
+        || tool.name === "open_file_tab"
+        || tool.name === "read_file"
+        || tool.name === "update_file"
+        || tool.name === "toggle_panel"
+        || tool.name === "get_preview_url"
+        || tool.name === "copy_share_links" ? "files"
       : prefix === "set" || prefix === "add" || prefix === "change" ? "settings"
       : prefix === "fork" || prefix === "export" || prefix === "screenshot" || prefix === "console" || prefix === "run" ? "actions"
       : prefix === "oembed" || prefix === "prefill" || prefix === "search" ? "api"
@@ -93,6 +138,7 @@ async function callTool(
   try {
     const result = await client.callTool({ name: normalizedName, arguments: args });
     const elapsed = Date.now() - start;
+    let imageIndex = 0;
 
     for (const block of result.content as any[]) {
       if (block.type === "text") {
@@ -106,8 +152,17 @@ async function callTool(
           console.log(`  ${block.text}`);
         }
       } else if (block.type === "image") {
+        const filePath = await writeImageBlockToFile(
+          normalizedName,
+          block.mimeType,
+          block.data,
+          imageIndex,
+        );
+        imageIndex += 1;
+
         console.log(green("  ✓ Image") + dim(` (${elapsed}ms):`));
         console.log(`  ${dim(`[base64 ${block.mimeType}, ${block.data.length} chars]`)}`);
+        console.log(`  ${dim(`written to ${filePath}`)}`);
       } else {
         console.log(green("  ✓ Content") + dim(` (${elapsed}ms):`));
         console.log(JSON.stringify(block, null, 2));
