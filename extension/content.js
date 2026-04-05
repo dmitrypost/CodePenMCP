@@ -42,7 +42,7 @@
   }
 
   function normalizeFileName(name) {
-    return normalizeLabel(name).toLowerCase();
+    return normalizeLabel(name).replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase();
   }
 
   function isVisible(element) {
@@ -81,7 +81,19 @@
   }
 
   function matchesFileName(candidate, target) {
-    return normalizeFileName(candidate) === normalizeFileName(target);
+    const normalizedCandidate = normalizeFileName(candidate);
+    const normalizedTarget = normalizeFileName(target);
+
+    return normalizedCandidate === normalizedTarget
+      || normalizedCandidate.endsWith(`/${normalizedTarget}`)
+      || normalizedTarget.endsWith(`/${normalizedCandidate}`);
+  }
+
+  function splitPathSegments(path) {
+    return String(path || "")
+      .split(/[\\/]+/)
+      .map((segment) => normalizeLabel(segment))
+      .filter(Boolean);
   }
 
   function dedupeByName(items) {
@@ -174,6 +186,15 @@
       '[role="tree"] input:not([type])',
       '[role="tree"] [role="textbox"]',
     ]).find((element) => !element.disabled) || null;
+  }
+
+  function getFilesTree() {
+    return document.querySelector('[role="tree"][aria-label="Files"], [role="tree"]');
+  }
+
+  function getFilesPanelHeading() {
+    return Array.from(document.querySelectorAll("h1, h2, h3, [role='heading']"))
+      .find((element) => isVisible(element) && normalizeLabel(element.textContent || "") === "Files") || null;
   }
 
   function getFileSearchInput() {
@@ -412,6 +433,95 @@
     return findVisibleButtonsByText([/deploy/i, /save/i]);
   }
 
+  function clickCreationRoot() {
+    const heading = getFilesPanelHeading();
+    if (heading) {
+      heading.click();
+      return true;
+    }
+
+    const tree = getFilesTree();
+    if (tree) {
+      tree.click();
+      return true;
+    }
+
+    return false;
+  }
+
+  async function selectTreeItem(item) {
+    if (!item?.element) {
+      return false;
+    }
+
+    const button = item.element.querySelector("button") || item.element;
+    button.click();
+    await wait(120);
+    return true;
+  }
+
+  async function ensureFolderExpanded(item) {
+    if (!item || item.kind !== "folder") {
+      return false;
+    }
+
+    if (item.element.getAttribute("aria-expanded") === "false") {
+      await selectTreeItem(item);
+      await wait(150);
+    }
+
+    return item.element.getAttribute("aria-expanded") === "true" || item.element.getAttribute("aria-expanded") === null;
+  }
+
+  async function selectCreationParent(folderName) {
+    if (!folderName) {
+      clickCreationRoot();
+      await wait(80);
+      return true;
+    }
+
+    const folder = findTreeItem(folderName);
+    if (!folder) {
+      return false;
+    }
+
+    await selectTreeItem(folder);
+    await ensureFolderExpanded(folder);
+    return true;
+  }
+
+  async function ensureFolderPath(folderPath) {
+    const segments = splitPathSegments(folderPath);
+    let currentPath = [];
+
+    for (const segment of segments) {
+      currentPath.push(segment);
+      let folder = findTreeItem(segment);
+
+      if (!folder) {
+        const parentName = currentPath.length > 1 ? currentPath[currentPath.length - 2] : null;
+        await selectCreationParent(parentName);
+        const created = await createTreeEntry("folder", segment, { parent: parentName });
+        if (!created.ok) {
+          return created;
+        }
+        folder = findTreeItem(segment);
+      }
+
+      if (!folder) {
+        return { ok: false, error: `Folder not found after create: ${segment}` };
+      }
+
+      await selectTreeItem(folder);
+      await ensureFolderExpanded(folder);
+    }
+
+    return {
+      ok: true,
+      folder: segments[segments.length - 1] || null,
+    };
+  }
+
   async function ensurePanelOpen(panel) {
     dismissTransientUi();
     await wait(50);
@@ -429,11 +539,20 @@
     return { ok: true, panel };
   }
 
-  async function createTreeEntry(kind, path) {
+  async function createTreeEntry(kind, path, options = {}) {
     const ensured = await ensurePanelOpen("files");
     if (!ensured.ok) {
       return ensured;
     }
+
+    if (/[\\/]/.test(path)) {
+      return {
+        ok: false,
+        error: `Nested ${kind} paths are not supported by the current inline create flow: ${path}`,
+      };
+    }
+
+    await selectCreationParent(options.parent || null);
 
     const createButton = kind === "folder"
       ? findVisibleButton((label) => label === "Create New Folder")
@@ -456,10 +575,20 @@
     pressEnter(input);
     await wait(300);
 
+    const created = getFileTreeItems().find((item) => item.kind === kind && matchesFileName(item.name, path));
+
+    if (!created) {
+      return {
+        ok: false,
+        error: `Create ${kind} did not produce a visible tree entry: ${path}`,
+        files: getFileTreeItems().map((item) => ({ name: item.name, kind: item.kind })),
+      };
+    }
+
     return {
       ok: true,
       kind,
-      path,
+      path: created.name,
       files: getFileTreeItems().map((item) => ({ name: item.name, kind: item.kind })),
     };
   }
@@ -502,24 +631,46 @@
       return { ok: false, error: `File not found: ${file}` };
     }
 
-    const trigger = treeItem.element.querySelector("[aria-haspopup='menu']") || treeItem.element.querySelector("button") || treeItem.element;
+    const existingMenus = new Set(
+      Array.from(document.querySelectorAll('[role="menu"]'))
+        .filter((element) => isVisible(element))
+        .map((element) => element.id || element.textContent || "")
+    );
+
+    const trigger = treeItem.element.querySelector("[title]")
+      || treeItem.element.querySelector(".Draggable_root__6Z_21")
+      || treeItem.element.querySelector("button")
+      || treeItem.element;
     const rect = trigger.getBoundingClientRect();
     trigger.dispatchEvent(new MouseEvent("contextmenu", {
       bubbles: true,
       cancelable: true,
       button: 2,
-      clientX: rect.left + Math.min(12, rect.width / 2),
-      clientY: rect.top + Math.min(12, rect.height / 2),
+      clientX: rect.left + Math.min(8, Math.max(4, rect.width / 4)),
+      clientY: rect.top + Math.min(8, Math.max(4, rect.height / 2)),
       view: window,
     }));
     await wait(150);
 
-    const actions = findVisibleElements(["button", "[role='menuitem']"])
-      .map((element) => ({
-        label: getActionLabel(element),
-        element,
-      }))
-      .filter((item) => /rename|delete|remove|move|new file|new folder/i.test(item.label));
+    const menu = Array.from(document.querySelectorAll('[role="menu"]'))
+      .filter((element) => isVisible(element))
+      .find((element) => {
+        const key = element.id || element.textContent || "";
+        const text = normalizeLabel(element.textContent || "");
+        return !existingMenus.has(key) && /rename|delete|new file|new folder|duplicate|copy relative path/i.test(text);
+      })
+      || Array.from(document.querySelectorAll('[role="menu"]'))
+        .filter((element) => isVisible(element))
+        .find((element) => /rename|delete|new file|new folder|duplicate|copy relative path/i.test(normalizeLabel(element.textContent || "")));
+
+    const actions = menu
+      ? Array.from(menu.querySelectorAll("button, [role='menuitem']"))
+        .filter(isVisible)
+        .map((element) => ({
+          label: getActionLabel(element),
+          element,
+        }))
+      : [];
 
     return actions.length > 0
       ? { ok: true, actions }
@@ -604,6 +755,11 @@
   function getOpenEditorTabs() {
     const tabs = Array.from(document.querySelectorAll('[role="tab"]'))
       .filter(isVisible)
+      .filter((element) => {
+        const tablist = element.closest('[role="tablist"]');
+        const label = normalizeLabel(tablist?.getAttribute("aria-label") || tablist?.textContent || "");
+        return /editor tabs/i.test(label) || element.closest("[data-tour='editor-tab']") || element.className?.includes("EditorTab_root");
+      })
       .map((element) => ({
         name: normalizeLabel(element.textContent || ""),
         selected:
@@ -620,11 +776,17 @@
   function getFileTreeItems() {
     const items = Array.from(document.querySelectorAll('[role="treeitem"]'))
       .filter(isVisible)
-      .map((element) => ({
-        name: normalizeLabel(element.textContent || ""),
-        kind: element.getAttribute("aria-expanded") !== null ? "folder" : "file",
-        element,
-      }))
+      .map((element) => {
+        const titleNode = element.querySelector("[title]");
+        const buttonNode = element.querySelector("button");
+        const rawName = titleNode?.getAttribute("title") || buttonNode?.textContent || element.textContent || "";
+
+        return {
+          name: normalizeLabel(rawName),
+          kind: element.getAttribute("aria-expanded") !== null ? "folder" : "file",
+          element,
+        };
+      })
       .filter((item) => isFileLikeName(item.name));
 
     return dedupeByName(items);
@@ -1006,7 +1168,12 @@
     },
 
     /** List files visible in the current CodePen file tree */
-    list_files() {
+    async list_files() {
+      const ensured = await ensurePanelOpen("files");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
       const files = getFileTreeItems().map((item) => ({
         name: item.name,
         kind: item.kind,
@@ -1145,22 +1312,49 @@
 
     /** Create a new file in the file tree */
     async create_file({ path, content }) {
-      const result = await createTreeEntry("file", path);
+      const segments = splitPathSegments(path);
+      if (segments.length === 0) {
+        return { ok: false, error: "File path is required" };
+      }
+
+      const fileName = segments[segments.length - 1];
+      const folderPath = segments.slice(0, -1).join("/");
+
+      if (folderPath) {
+        const ensuredFolder = await ensureFolderPath(folderPath);
+        if (!ensuredFolder.ok) {
+          return ensuredFolder;
+        }
+      }
+
+      const result = await createTreeEntry("file", fileName, { parent: folderPath ? segments[segments.length - 2] : null });
       if (!result.ok) {
         return result;
       }
 
       if (typeof content === "string") {
         await wait(150);
-        return handlers.update_file({ file: path, content });
+        return handlers.update_file({ file: fileName, content });
       }
 
-      return result;
+      return {
+        ...result,
+        path,
+      };
     },
 
     /** Create a new folder in the file tree */
     async create_folder({ path }) {
-      return createTreeEntry("folder", path);
+      const segments = splitPathSegments(path);
+      if (segments.length === 0) {
+        return { ok: false, error: "Folder path is required" };
+      }
+
+      if (segments.length === 1) {
+        return createTreeEntry("folder", segments[0]);
+      }
+
+      return ensureFolderPath(path);
     },
 
     /** Rename a file via the file-tree context menu when available */
@@ -1177,13 +1371,24 @@
 
       input.focus();
       updateTextControl(input, nextName);
-      pressEnter(input);
+      input.blur();
+      const outside = getFilesPanelHeading() || getFilesTree() || document.body;
+      outside.click();
       await wait(300);
+
+      const renamed = getFileTreeItems().find((item) => matchesFileName(item.name, nextName));
+      if (!renamed) {
+        return {
+          ok: false,
+          error: `Rename did not produce a visible tree entry: ${nextName}`,
+          files: getFileTreeItems().map((item) => ({ name: item.name, kind: item.kind })),
+        };
+      }
 
       return {
         renamed: true,
         from: file,
-        to: nextName,
+        to: renamed.name,
         files: getFileTreeItems().map((item) => ({ name: item.name, kind: item.kind })),
       };
     },
@@ -1210,22 +1415,37 @@
 
     /** Move a file using the context menu if CodePen exposes a move action */
     async move_file({ file, destination }) {
-      const action = await performContextAction(file, [/move/i, /relocate/i]);
-      if (!action.ok) {
-        return {
-          error: action.error || `Move action not available for ${file}`,
-          availableActions: action.availableActions || [],
-        };
+      const segments = splitPathSegments(destination);
+      if (segments.length === 0) {
+        return { error: "Destination path is required" };
       }
 
-      const input = getInlineTreeEditor();
-      if (!input) {
-        return { error: `Move destination input not found for ${file}` };
+      const destinationFolder = segments.length > 1 ? segments[segments.length - 2] : segments[0];
+      const sourceItem = findTreeItem(file);
+      if (!sourceItem) {
+        return { error: `File not found: ${file}` };
       }
 
-      input.focus();
-      updateTextControl(input, destination);
-      pressEnter(input);
+      const targetFolder = findTreeItem(destinationFolder);
+      if (!targetFolder || targetFolder.kind !== "folder") {
+        return { error: `Destination folder not found: ${destinationFolder}` };
+      }
+
+      const sourceNode = sourceItem.element.querySelector("[title]") || sourceItem.element.querySelector(".Draggable_root__6Z_21") || sourceItem.element;
+      const targetNode = targetFolder.element.querySelector("[title]") || targetFolder.element.querySelector("button") || targetFolder.element;
+
+      const dataTransfer = new DataTransfer();
+      const dragEvents = ["dragstart", "dragenter", "dragover", "drop", "dragend"];
+      for (const eventName of dragEvents) {
+        const target = eventName === "dragenter" || eventName === "dragover" || eventName === "drop"
+          ? targetNode
+          : sourceNode;
+        target.dispatchEvent(new DragEvent(eventName, {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer,
+        }));
+      }
       await wait(300);
 
       return {

@@ -7,6 +7,7 @@ import { registerSettingsTools } from "./settings.js";
 import { registerApiTools } from "./api.js";
 import { registerTabTools } from "./tabs.js";
 import { registerRoadmapTools } from "./roadmap.js";
+import { registerMirrorTools } from "./mirror.js";
 
 export function registerAllTools(server: McpServer): void {
   registerAuthTools(server);
@@ -17,4 +18,5 @@ export function registerAllTools(server: McpServer): void {
   registerPenActionTools(server);
   registerSettingsTools(server);
   registerApiTools(server);
+  registerMirrorTools(server);
 }

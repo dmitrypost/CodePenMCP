@@ -335,7 +335,7 @@ function isPreferredCodePenPath(url) {
 }
 
 function isEditorCodePenPath(url) {
-  return Boolean(url) && /\/editor\/pen/.test(url);
+  return isPreferredCodePenPath(url);
 }
 
 function hasReadablePenContent(result) {
@@ -612,6 +612,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 loadState();
 
+async function reInjectContentScript() {
+  const tabs = await chrome.tabs.query({ url: "*://codepen.io/*" });
+  for (const tab of tabs) {
+    chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      files: ["content.js"],
+    }).catch(() => {});
+  }
+}
+
 chrome.runtime.onStartup.addListener(() => {
   void loadState().then(() => {
     if (enabled) {
@@ -619,6 +629,7 @@ chrome.runtime.onStartup.addListener(() => {
       void connect();
     }
   });
+  void reInjectContentScript();
 });
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -628,6 +639,7 @@ chrome.runtime.onInstalled.addListener(() => {
       void connect();
     }
   });
+  void reInjectContentScript();
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
