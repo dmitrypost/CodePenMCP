@@ -202,6 +202,22 @@
       .filter((item) => Boolean(item.label));
   }
 
+  function dismissTransientUi() {
+    const omnibar = getOmnibarInput();
+    if (omnibar) {
+      omnibar.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      omnibar.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
+    }
+
+    const closeButtons = findVisibleButtonsByText([/^Close$/i]);
+    for (const button of closeButtons) {
+      const modal = button.closest("dialog, [role='dialog']");
+      if (modal) {
+        button.click();
+      }
+    }
+  }
+
   function getVisibleModal(predicate) {
     return Array.from(document.querySelectorAll("dialog, [role='dialog']"))
       .filter(isVisible)
@@ -270,18 +286,59 @@
       .filter((item) => item.name && item.href);
   }
 
+  function getPenTitle() {
+    const selectors = [
+      ".PenEditorHeaderTitleAndAuthor_penTitle__B83jg",
+      ".PenEditorHeaderTitleAndAuthor_title__PdDUD",
+      ".PenEditorHeader_title__FR0EX h1",
+      "header h1",
+    ];
+
+    for (const selector of selectors) {
+      const element = document.querySelector(selector);
+      if (element && isVisible(element)) {
+        const text = normalizeLabel(element.textContent || "");
+        if (text) {
+          return text;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  function getAssetsRoot() {
+    const candidates = Array.from(document.querySelectorAll("div, section, aside"))
+      .filter(isVisible)
+      .filter((element) => {
+        const heading = Array.from(element.querySelectorAll("h1, h2, h3, [role='heading']"))
+          .find((node) => isVisible(node) && normalizeLabel(node.textContent || "") === "Assets");
+        return Boolean(heading) && Boolean(element.querySelector('[role="tablist"]'));
+      })
+      .sort((left, right) => left.textContent.length - right.textContent.length);
+
+    return candidates[0] || null;
+  }
+
   function getBlockCards() {
     return Array.from(document.querySelectorAll('[data-test-id^="block-card-"]'))
       .filter(isVisible)
-      .map((element) => ({
-        name: normalizeLabel(element.textContent || element.getAttribute("data-test-id") || ""),
-        element,
-      }))
-      .filter((item) => item.name && !/^block-card-icon/i.test(item.name));
+      .map((element) => {
+        const testId = element.getAttribute("data-test-id") || "";
+        const byTestId = testId.replace(/^block-card-/, "");
+        const name = normalizeLabel(byTestId || element.textContent || "");
+
+        return {
+          name,
+          element,
+          testId,
+        };
+      })
+      .filter((item) => item.name && !/^block-card-icon/i.test(item.testId));
   }
 
-  function getAssetTabs() {
-    return Array.from(document.querySelectorAll('[role="tab"]'))
+  function getAssetTabs(root = document) {
+    return Array.from(root.querySelectorAll('[role="tab"]'))
       .filter(isVisible)
       .map((element) => ({
         name: normalizeLabel(element.textContent || ""),
@@ -290,14 +347,24 @@
       .filter((item) => /your files|packages|photos|icons|fonts|colors|patterns/i.test(item.name));
   }
 
-  function getAssetLinks() {
-    return Array.from(document.querySelectorAll("a"))
+  function getAssetLinks(root = document) {
+    return Array.from(root.querySelectorAll("a"))
       .filter(isVisible)
       .map((element) => ({
         name: normalizeLabel(element.textContent || ""),
         href: element.href || element.getAttribute("href") || null,
       }))
-      .filter((item) => item.href && !/codepen\.io\/create#templates/i.test(item.href));
+      .filter((item) => {
+        if (!item.href) {
+          return false;
+        }
+
+        if (/codepen\.io\/features\/pro/i.test(item.href)) {
+          return false;
+        }
+
+        return /assets\.codepen\.io|cpwebassets|cdn/i.test(item.href);
+      });
   }
 
   function getCommentThreads() {
@@ -311,9 +378,20 @@
   function getPrivacyOptions() {
     return Array.from(document.querySelectorAll('input[name="privacy-option"]'))
       .map((input) => {
-        const container = input.closest("label, [role='radio'], div") || input.parentElement;
+        const container = input.closest("[role='radio']")
+          || input.closest("label")
+          || input.parentElement?.closest("[role='radio']")
+          || input.parentElement;
+        const rawLabel = normalizeLabel(container?.textContent || "");
+        const label = rawLabel
+          .replace(/;/g, " ")
+          .replace(/\b(PRO|More Information)\b/gi, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .match(/^(Public|Private|Password Protected|Collaborators Only)\b/i)?.[1] || rawLabel;
+
         return {
-          label: normalizeLabel(container?.textContent || ""),
+          label,
           checked: input.checked,
           disabled: input.disabled,
           input,
@@ -335,6 +413,9 @@
   }
 
   async function ensurePanelOpen(panel) {
+    dismissTransientUi();
+    await wait(50);
+
     const button = getSidebarButton(panel);
     if (!button) {
       return { ok: false, error: `Sidebar panel not found: ${panel}` };
@@ -1267,14 +1348,24 @@
         return ensured;
       }
 
-      await wait(150);
+      await wait(300);
 
-      const assetMessage = normalizeLabel(document.body.textContent || "");
-      const upgradeRequired = /asset uploading is a pro feature/i.test(assetMessage);
+      const root = getAssetsRoot();
+      const assetText = normalizeLabel(root?.textContent || "");
+      const upgradeRequired = /asset uploading is a .*feature/i.test(assetText);
+
+      if (!root) {
+        return {
+          tabs: [],
+          assets: [],
+          upgradeRequired: false,
+          error: "Assets panel root not found",
+        };
+      }
 
       return {
-        tabs: getAssetTabs(),
-        assets: getAssetLinks(),
+        tabs: getAssetTabs(root),
+        assets: upgradeRequired ? [] : getAssetLinks(root),
         upgradeRequired,
       };
     },
@@ -1412,7 +1503,7 @@
 
     /** Read visible pen details */
     async get_pen_details() {
-      const title = normalizeLabel(document.querySelector("header")?.textContent || "").split("Search Files")[0]?.trim() || null;
+      const title = getPenTitle();
       const detailsButton = getSidebarButton("details");
       if (detailsButton && !isSidebarButtonActive(detailsButton)) {
         detailsButton.click();
