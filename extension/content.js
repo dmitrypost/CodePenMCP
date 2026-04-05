@@ -101,6 +101,370 @@
     return Boolean(value) && !/[\\/]$/.test(value);
   }
 
+  function setFormControlValue(control, value) {
+    if (!control) {
+      return;
+    }
+
+    const prototype = control instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, "value");
+
+    if (descriptor?.set) {
+      descriptor.set.call(control, value);
+    } else {
+      control.value = value;
+    }
+  }
+
+  function updateTextControl(control, value) {
+    if (!control) {
+      return false;
+    }
+
+    setFormControlValue(control, value);
+    control.dispatchEvent(new InputEvent("input", { bubbles: true, data: value, inputType: "insertText" }));
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  function pressEnter(target) {
+    if (!target) {
+      return;
+    }
+
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    target.dispatchEvent(new KeyboardEvent("keypress", { key: "Enter", bubbles: true }));
+    target.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+  }
+
+  function getActionLabel(element) {
+    return normalizeLabel(
+      element?.getAttribute?.("aria-label")
+      || element?.getAttribute?.("title")
+      || element?.textContent
+      || ""
+    );
+  }
+
+  function findVisibleElements(selectors, root = document) {
+    return selectors
+      .flatMap((selector) => Array.from(root.querySelectorAll(selector)))
+      .filter(isVisible);
+  }
+
+  function findVisibleButton(predicate, root = document) {
+    return findVisibleElements(["button", "[role='button']", "[role='menuitem']", "a"], root)
+      .find((element) => predicate(getActionLabel(element), element)) || null;
+  }
+
+  function findVisibleButtonsByText(patterns, root = document) {
+    const tests = Array.isArray(patterns) ? patterns : [patterns];
+    return findVisibleElements(["button", "[role='button']", "[role='menuitem']", "a"], root)
+      .filter((element) => {
+        const label = getActionLabel(element);
+        return tests.some((pattern) => pattern.test(label));
+      });
+  }
+
+  function getInlineTreeEditor() {
+    return findVisibleElements([
+      '[role="tree"] input[type="text"]',
+      '[role="tree"] input:not([type])',
+      '[role="tree"] [role="textbox"]',
+    ]).find((element) => !element.disabled) || null;
+  }
+
+  function getFileSearchInput() {
+    return findVisibleElements([
+      'input[placeholder="Search files..."]',
+      'input[type="search"]',
+      'input[aria-label="Search Files"]',
+    ]).find((element) => !element.disabled) || null;
+  }
+
+  function getOmnibarInput() {
+    return findVisibleElements([
+      'input[data-test-id="omnibar-input"]',
+      '#Omnibar',
+      'input[placeholder="Search Files, Settings & more..."]',
+    ]).find((element) => !element.disabled) || null;
+  }
+
+  function getOmnibarResults() {
+    return Array.from(document.querySelectorAll('[role="option"], [data-test-id*="omnibar-results-item"]'))
+      .filter(isVisible)
+      .map((element) => ({
+        label: normalizeLabel(element.textContent || ""),
+        element,
+      }))
+      .filter((item) => Boolean(item.label));
+  }
+
+  function getVisibleModal(predicate) {
+    return Array.from(document.querySelectorAll("dialog, [role='dialog']"))
+      .filter(isVisible)
+      .find((element) => predicate(normalizeLabel(element.textContent || ""), element)) || null;
+  }
+
+  function getSettingsModal() {
+    return getVisibleModal((text) => text.includes("Settings"));
+  }
+
+  function findFieldGroup(root, label) {
+    const normalized = normalizeFileName(label);
+    return Array.from(root.querySelectorAll("div, section, form, [role='group']"))
+      .filter(isVisible)
+      .find((element) => normalizeFileName(element.textContent || "").includes(normalized)
+        && element.querySelector("input, textarea, [contenteditable='true'], [role='textbox']")) || null;
+  }
+
+  function getEditableControl(root) {
+    if (!root) {
+      return null;
+    }
+
+    return root.querySelector("textarea, input:not([type='search']):not([type='radio']):not([type='file']), [contenteditable='true'], [role='textbox']");
+  }
+
+  function readEditableValue(control) {
+    if (!control) {
+      return null;
+    }
+
+    if (typeof control.value === "string") {
+      return control.value;
+    }
+
+    return control.textContent || "";
+  }
+
+  function writeEditableValue(control, value) {
+    if (!control) {
+      return false;
+    }
+
+    if (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) {
+      return updateTextControl(control, value);
+    }
+
+    control.textContent = value;
+    control.dispatchEvent(new InputEvent("input", { bubbles: true, data: value, inputType: "insertText" }));
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  function getTemplates() {
+    return Array.from(document.querySelectorAll('a[href*="template="]'))
+      .filter(isVisible)
+      .map((element) => {
+        const href = element.href || element.getAttribute("href") || "";
+        const templateId = new URL(href, window.location.origin).searchParams.get("template");
+        return {
+          name: normalizeLabel(element.textContent || ""),
+          href,
+          templateId,
+        };
+      })
+      .filter((item) => item.name && item.href);
+  }
+
+  function getBlockCards() {
+    return Array.from(document.querySelectorAll('[data-test-id^="block-card-"]'))
+      .filter(isVisible)
+      .map((element) => ({
+        name: normalizeLabel(element.textContent || element.getAttribute("data-test-id") || ""),
+        element,
+      }))
+      .filter((item) => item.name && !/^block-card-icon/i.test(item.name));
+  }
+
+  function getAssetTabs() {
+    return Array.from(document.querySelectorAll('[role="tab"]'))
+      .filter(isVisible)
+      .map((element) => ({
+        name: normalizeLabel(element.textContent || ""),
+        selected: element.getAttribute("aria-selected") === "true",
+      }))
+      .filter((item) => /your files|packages|photos|icons|fonts|colors|patterns/i.test(item.name));
+  }
+
+  function getAssetLinks() {
+    return Array.from(document.querySelectorAll("a"))
+      .filter(isVisible)
+      .map((element) => ({
+        name: normalizeLabel(element.textContent || ""),
+        href: element.href || element.getAttribute("href") || null,
+      }))
+      .filter((item) => item.href && !/codepen\.io\/create#templates/i.test(item.href));
+  }
+
+  function getCommentThreads() {
+    return Array.from(document.querySelectorAll("article, li, [data-comment-id], [class*='comment']"))
+      .filter(isVisible)
+      .map((element) => normalizeLabel(element.textContent || ""))
+      .filter((text) => text && text.length > 6)
+      .filter((text, index, list) => list.indexOf(text) === index);
+  }
+
+  function getPrivacyOptions() {
+    return Array.from(document.querySelectorAll('input[name="privacy-option"]'))
+      .map((input) => {
+        const container = input.closest("label, [role='radio'], div") || input.parentElement;
+        return {
+          label: normalizeLabel(container?.textContent || ""),
+          checked: input.checked,
+          disabled: input.disabled,
+          input,
+        };
+      })
+      .filter((item) => item.label);
+  }
+
+  function getCollaboratorNames() {
+    return Array.from(document.querySelectorAll("[data-collaborator], [class*='collaborator'], [class*='avatar'] + span"))
+      .filter(isVisible)
+      .map((element) => normalizeLabel(element.textContent || ""))
+      .filter(Boolean)
+      .filter((name, index, list) => list.indexOf(name) === index);
+  }
+
+  function getDeploymentButtons() {
+    return findVisibleButtonsByText([/deploy/i, /save/i]);
+  }
+
+  async function ensurePanelOpen(panel) {
+    const button = getSidebarButton(panel);
+    if (!button) {
+      return { ok: false, error: `Sidebar panel not found: ${panel}` };
+    }
+
+    if (!isSidebarButtonActive(button)) {
+      button.click();
+      await wait(150);
+    }
+
+    return { ok: true, panel };
+  }
+
+  async function createTreeEntry(kind, path) {
+    const ensured = await ensurePanelOpen("files");
+    if (!ensured.ok) {
+      return ensured;
+    }
+
+    const createButton = kind === "folder"
+      ? findVisibleButton((label) => label === "Create New Folder")
+      : document.querySelector('[data-test-id="create-new-file-button"]') || findVisibleButton((label) => label === "Create New File");
+
+    if (!createButton || !isVisible(createButton)) {
+      return { ok: false, error: `Create ${kind} control not found` };
+    }
+
+    createButton.click();
+    await wait(150);
+
+    const input = getInlineTreeEditor();
+    if (!input) {
+      return { ok: false, error: `Unable to find inline ${kind} editor` };
+    }
+
+    input.focus();
+    updateTextControl(input, path);
+    pressEnter(input);
+    await wait(300);
+
+    return {
+      ok: true,
+      kind,
+      path,
+      files: getFileTreeItems().map((item) => ({ name: item.name, kind: item.kind })),
+    };
+  }
+
+  async function openOmnibar(query) {
+    const button = document.querySelector('[data-test-id="omnibar-button"]')
+      || findVisibleButton((label) => /search files, settings/i.test(label));
+
+    if (!button) {
+      return { ok: false, error: "Omnibar button not found" };
+    }
+
+    button.click();
+    await wait(150);
+
+    const input = getOmnibarInput();
+    if (!input) {
+      return { ok: false, error: "Omnibar input not found" };
+    }
+
+    input.focus();
+    updateTextControl(input, query);
+    await wait(250);
+
+    return {
+      ok: true,
+      input,
+      results: getOmnibarResults(),
+    };
+  }
+
+  async function openFileContextMenu(file) {
+    const ensured = await ensurePanelOpen("files");
+    if (!ensured.ok) {
+      return ensured;
+    }
+
+    const treeItem = findTreeItem(file);
+    if (!treeItem) {
+      return { ok: false, error: `File not found: ${file}` };
+    }
+
+    const trigger = treeItem.element.querySelector("[aria-haspopup='menu']") || treeItem.element.querySelector("button") || treeItem.element;
+    const rect = trigger.getBoundingClientRect();
+    trigger.dispatchEvent(new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      clientX: rect.left + Math.min(12, rect.width / 2),
+      clientY: rect.top + Math.min(12, rect.height / 2),
+      view: window,
+    }));
+    await wait(150);
+
+    const actions = findVisibleElements(["button", "[role='menuitem']"])
+      .map((element) => ({
+        label: getActionLabel(element),
+        element,
+      }))
+      .filter((item) => /rename|delete|remove|move|new file|new folder/i.test(item.label));
+
+    return actions.length > 0
+      ? { ok: true, actions }
+      : { ok: false, error: `Context actions not available for ${file}` };
+  }
+
+  async function performContextAction(file, patterns) {
+    const menu = await openFileContextMenu(file);
+    if (!menu.ok) {
+      return menu;
+    }
+
+    const action = menu.actions.find((item) => patterns.some((pattern) => pattern.test(item.label)));
+    if (!action) {
+      return {
+        ok: false,
+        error: `Action not available for ${file}`,
+        availableActions: menu.actions.map((item) => item.label),
+      };
+    }
+
+    action.element.click();
+    await wait(150);
+    return { ok: true, action: action.label };
+  }
+
   function readEditorDom(root) {
     if (!root) {
       return "";
@@ -616,6 +980,26 @@
       return handlers.set_active_file({ file });
     },
 
+    /** Close a specific file tab */
+    close_file_tab({ file }) {
+      const tab = findOpenTab(file);
+      if (!tab) {
+        return { error: `Open tab not found: ${file}` };
+      }
+
+      const closeButton = tab.element.querySelector('[aria-label="Close tab"]');
+      if (!closeButton) {
+        return { error: `Close control not found for tab: ${file}` };
+      }
+
+      closeButton.click();
+      return {
+        closed: true,
+        file: tab.name,
+        openTabs: getOpenEditorTabs().map((item) => item.name),
+      };
+    },
+
     /** Read a specific file by name */
     async read_file({ file }) {
       const focus = await ensureFileFocused(file);
@@ -676,6 +1060,547 @@
       }
 
       return { error: `Unable to update file: ${file}` };
+    },
+
+    /** Create a new file in the file tree */
+    async create_file({ path, content }) {
+      const result = await createTreeEntry("file", path);
+      if (!result.ok) {
+        return result;
+      }
+
+      if (typeof content === "string") {
+        await wait(150);
+        return handlers.update_file({ file: path, content });
+      }
+
+      return result;
+    },
+
+    /** Create a new folder in the file tree */
+    async create_folder({ path }) {
+      return createTreeEntry("folder", path);
+    },
+
+    /** Rename a file via the file-tree context menu when available */
+    async rename_file({ file, nextName }) {
+      const action = await performContextAction(file, [/rename/i]);
+      if (!action.ok) {
+        return action;
+      }
+
+      const input = getInlineTreeEditor();
+      if (!input) {
+        return { error: `Rename input not found for ${file}` };
+      }
+
+      input.focus();
+      updateTextControl(input, nextName);
+      pressEnter(input);
+      await wait(300);
+
+      return {
+        renamed: true,
+        from: file,
+        to: nextName,
+        files: getFileTreeItems().map((item) => ({ name: item.name, kind: item.kind })),
+      };
+    },
+
+    /** Delete a file via the file-tree context menu when available */
+    async delete_file({ file }) {
+      const action = await performContextAction(file, [/delete/i, /remove/i]);
+      if (!action.ok) {
+        return action;
+      }
+
+      const confirm = findVisibleButton((label) => /delete|remove|confirm|yes/i.test(label));
+      if (confirm) {
+        confirm.click();
+        await wait(200);
+      }
+
+      return {
+        deleted: !findTreeItem(file),
+        file,
+        files: getFileTreeItems().map((item) => ({ name: item.name, kind: item.kind })),
+      };
+    },
+
+    /** Move a file using the context menu if CodePen exposes a move action */
+    async move_file({ file, destination }) {
+      const action = await performContextAction(file, [/move/i, /relocate/i]);
+      if (!action.ok) {
+        return {
+          error: action.error || `Move action not available for ${file}`,
+          availableActions: action.availableActions || [],
+        };
+      }
+
+      const input = getInlineTreeEditor();
+      if (!input) {
+        return { error: `Move destination input not found for ${file}` };
+      }
+
+      input.focus();
+      updateTextControl(input, destination);
+      pressEnter(input);
+      await wait(300);
+
+      return {
+        moved: true,
+        file,
+        destination,
+        files: getFileTreeItems().map((item) => ({ name: item.name, kind: item.kind })),
+      };
+    },
+
+    /** Search the visible file tree */
+    async search_files({ query }) {
+      const ensured = await ensurePanelOpen("files");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      const input = getFileSearchInput();
+      if (!input) {
+        return { error: "File search input not found" };
+      }
+
+      input.focus();
+      updateTextControl(input, query);
+      await wait(150);
+
+      const matches = getFileTreeItems()
+        .filter((item) => normalizeFileName(item.name).includes(normalizeFileName(query)))
+        .map((item) => ({ name: item.name, kind: item.kind }));
+
+      return {
+        query,
+        matches,
+      };
+    },
+
+    /** List templates shown in the Files sidebar */
+    async list_templates() {
+      const ensured = await ensurePanelOpen("files");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      return {
+        templates: getTemplates(),
+      };
+    },
+
+    /** Navigate to a named template */
+    async use_template({ template }) {
+      const ensured = await ensurePanelOpen("files");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      const match = getTemplates().find((item) => {
+        return matchesFileName(item.name, template)
+          || normalizeFileName(item.templateId || "") === normalizeFileName(template);
+      });
+
+      if (!match) {
+        return { error: `Template not found: ${template}` };
+      }
+
+      window.location.href = match.href;
+      return {
+        applied: true,
+        template: match,
+      };
+    },
+
+    /** List blocks visible in the Blocks sidebar */
+    async list_blocks() {
+      const ensured = await ensurePanelOpen("blocks");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      return {
+        blocks: getBlockCards().map((item) => ({ name: item.name })),
+      };
+    },
+
+    /** Search visible block cards by name */
+    async search_blocks({ query }) {
+      const result = await handlers.list_blocks();
+      if (result.error) {
+        return result;
+      }
+
+      return {
+        query,
+        matches: result.blocks.filter((item) => normalizeFileName(item.name).includes(normalizeFileName(query))),
+      };
+    },
+
+    /** Click a block card to insert or activate it */
+    async insert_block({ block }) {
+      const ensured = await ensurePanelOpen("blocks");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      const match = getBlockCards().find((item) => matchesFileName(item.name, block));
+      if (!match) {
+        return { error: `Block not found: ${block}` };
+      }
+
+      match.element.click();
+      return {
+        inserted: true,
+        block: match.name,
+      };
+    },
+
+    /** List the current asset panel state */
+    async list_assets() {
+      const ensured = await ensurePanelOpen("assets");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      await wait(150);
+
+      const assetMessage = normalizeLabel(document.body.textContent || "");
+      const upgradeRequired = /asset uploading is a pro feature/i.test(assetMessage);
+
+      return {
+        tabs: getAssetTabs(),
+        assets: getAssetLinks(),
+        upgradeRequired,
+      };
+    },
+
+    /** Asset upload is gated by the current UI/account state */
+    async upload_asset({ path }) {
+      const result = await handlers.list_assets();
+      if (result.error) {
+        return result;
+      }
+
+      if (result.upgradeRequired) {
+        return { error: `Asset upload is not available for the current CodePen account: ${path}` };
+      }
+
+      const fileInput = findVisibleElements(['input[type="file"]']).find((element) => !element.disabled) || null;
+      if (!fileInput) {
+        return { error: `Asset upload control not found for ${path}` };
+      }
+
+      return { error: "Asset upload requires direct file chooser access and is not available through the current content script." };
+    },
+
+    /** Return the first visible asset URL or a named match */
+    async copy_asset_url({ asset }) {
+      const result = await handlers.list_assets();
+      if (result.error) {
+        return result;
+      }
+
+      const match = asset
+        ? result.assets.find((item) => matchesFileName(item.name, asset) || normalizeFileName(item.href || "").includes(normalizeFileName(asset)))
+        : result.assets[0];
+
+      if (!match) {
+        return { error: asset ? `Asset not found: ${asset}` : "No visible asset URL found" };
+      }
+
+      return {
+        asset: match.name || asset || null,
+        url: match.href,
+      };
+    },
+
+    /** Delete a named asset if the UI exposes a delete action */
+    async delete_asset({ asset }) {
+      const result = await handlers.list_assets();
+      if (result.error) {
+        return result;
+      }
+
+      if (result.upgradeRequired) {
+        return { error: `Asset deletion is not available for the current CodePen account: ${asset}` };
+      }
+
+      return { error: `Delete action not available for asset: ${asset}` };
+    },
+
+    /** Read current privacy settings */
+    async get_privacy_settings() {
+      const ensured = await ensurePanelOpen("privacy");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      return {
+        options: getPrivacyOptions().map((item) => ({
+          label: item.label,
+          checked: item.checked,
+          disabled: item.disabled,
+        })),
+      };
+    },
+
+    /** Change privacy setting if the option is enabled */
+    async set_privacy_settings({ privacy }) {
+      const result = await handlers.get_privacy_settings();
+      if (result.error) {
+        return result;
+      }
+
+      const option = getPrivacyOptions().find((item) => normalizeFileName(item.label).includes(normalizeFileName(privacy)));
+      if (!option) {
+        return { error: `Privacy option not found: ${privacy}` };
+      }
+
+      if (option.disabled) {
+        return { error: `Privacy option is disabled for the current account: ${option.label}` };
+      }
+
+      option.input.click();
+      return handlers.get_privacy_settings();
+    },
+
+    /** List currently visible collaborators */
+    async list_collaborators() {
+      const ensured = await ensurePanelOpen("privacy");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      return {
+        collaborators: getCollaboratorNames(),
+      };
+    },
+
+    /** Collaborator invites are gated by the current account */
+    async invite_collaborator({ collaborator }) {
+      const result = await handlers.list_collaborators();
+      if (result.error) {
+        return result;
+      }
+
+      const inviteButton = findVisibleButton((label) => /invite|add collaborator|upgrade to invite/i.test(label));
+      if (!inviteButton) {
+        return { error: `Invite control not found for collaborator: ${collaborator}` };
+      }
+
+      if (/upgrade to invite/i.test(getActionLabel(inviteButton))) {
+        return { error: `Collaborator invites are not available for the current account: ${collaborator}` };
+      }
+
+      return { error: `Invite flow requires additional UI automation and is not available yet for ${collaborator}` };
+    },
+
+    /** Removing collaborators is only possible when collaborator controls are visible */
+    async remove_collaborator({ collaborator }) {
+      const result = await handlers.list_collaborators();
+      if (result.error) {
+        return result;
+      }
+
+      return { error: `Remove collaborator control not found for ${collaborator}` };
+    },
+
+    /** Read visible pen details */
+    async get_pen_details() {
+      const title = normalizeLabel(document.querySelector("header")?.textContent || "").split("Search Files")[0]?.trim() || null;
+      const detailsButton = getSidebarButton("details");
+      if (detailsButton && !isSidebarButtonActive(detailsButton)) {
+        detailsButton.click();
+        await wait(150);
+      }
+
+      const detailText = normalizeLabel(document.body.textContent || "");
+      const descriptionMatch = /No description\.|Pens with descriptions are more helpful and easier to find\./i.test(detailText)
+        ? null
+        : null;
+
+      return {
+        title,
+        description: descriptionMatch,
+        hasDescription: !/No description\./i.test(detailText),
+        hasTags: !/No tags\./i.test(detailText),
+        comments: getCommentThreads(),
+      };
+    },
+
+    /** Update editable pen details through the Settings modal when available */
+    async set_pen_details({ title, description, tags }) {
+      const settingsButton = getSidebarButton("settings");
+      if (!settingsButton) {
+        return { error: "Settings panel not found" };
+      }
+
+      settingsButton.click();
+      await wait(200);
+
+      const modal = getSettingsModal();
+      if (!modal) {
+        return { error: "Settings modal did not open" };
+      }
+
+      const changes = [];
+      const warnings = [];
+
+      if (typeof title === "string") {
+        const titleGroup = findFieldGroup(modal, "Pen Title");
+        const titleControl = getEditableControl(titleGroup);
+        if (writeEditableValue(titleControl, title)) {
+          changes.push("title");
+        } else {
+          warnings.push("Unable to locate Pen Title field");
+        }
+      }
+
+      if (typeof description === "string") {
+        const descriptionGroup = findFieldGroup(modal, "Pen Description");
+        const descriptionControl = getEditableControl(descriptionGroup);
+        if (writeEditableValue(descriptionControl, description)) {
+          changes.push("description");
+        } else {
+          warnings.push("Unable to locate Pen Description field");
+        }
+      }
+
+      if (Array.isArray(tags)) {
+        const tagsGroup = findFieldGroup(modal, "Tags");
+        const tagsControl = getEditableControl(tagsGroup);
+        if (tagsControl?.disabled) {
+          warnings.push("Tags cannot be changed until the pen is saved");
+        } else if (writeEditableValue(tagsControl, tags.join(", "))) {
+          changes.push("tags");
+        } else {
+          warnings.push("Unable to locate Tags field");
+        }
+      }
+
+      return {
+        updated: changes,
+        warnings,
+      };
+    },
+
+    /** List visible comments in the current details/comments surface */
+    async list_comments() {
+      const ensured = await ensurePanelOpen("details");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      return {
+        comments: getCommentThreads(),
+      };
+    },
+
+    /** Add a comment when a composer is visible */
+    async add_comment({ text }) {
+      const result = await handlers.list_comments();
+      if (result.error) {
+        return result;
+      }
+
+      const composer = findVisibleElements(["textarea", "[contenteditable='true']", "[role='textbox']"])
+        .find((element) => /comment|reply/i.test(getActionLabel(element.closest("section, div, form") || element)) || element.tagName === "TEXTAREA") || null;
+
+      if (!composer) {
+        return { error: `Comment composer not found for text: ${text}` };
+      }
+
+      if (!writeEditableValue(composer, text)) {
+        return { error: "Unable to write comment text" };
+      }
+
+      const submit = findVisibleButton((label) => /comment|reply|post|send/i.test(label));
+      if (!submit) {
+        return { error: "Comment submit button not found" };
+      }
+
+      submit.click();
+      await wait(200);
+      return handlers.list_comments();
+    },
+
+    /** Reply to a comment thread when reply controls are visible */
+    async reply_to_comment({ text }) {
+      return handlers.add_comment({ text });
+    },
+
+    /** Read deployment state from the sidebar */
+    async get_deployment_status() {
+      const ensured = await ensurePanelOpen("deployment");
+      if (!ensured.ok) {
+        return ensured;
+      }
+
+      const deploymentText = normalizeLabel(document.body.textContent || "");
+      const deployButton = findVisibleButton((label) => /save & deploy|deploy/i.test(label));
+
+      return {
+        ready: Boolean(deployButton),
+        upgradeRequired: /Deployment PRO/i.test(deploymentText) || /Upgrade/i.test(getActionLabel(deployButton)),
+        text: deploymentText,
+      };
+    },
+
+    /** Trigger deployment when the button is available */
+    async deploy_project() {
+      const status = await handlers.get_deployment_status();
+      if (status.error) {
+        return status;
+      }
+
+      const deployButton = findVisibleButton((label) => /save & deploy|deploy/i.test(label));
+      if (!deployButton) {
+        return { error: "Deploy button not found" };
+      }
+
+      deployButton.click();
+      await wait(200);
+      return handlers.get_deployment_status();
+    },
+
+    /** Search CodePen's omnibar for files, settings, and commands */
+    async search_workspace({ query }) {
+      const omnibar = await openOmnibar(query);
+      if (!omnibar.ok) {
+        return omnibar;
+      }
+
+      return {
+        query,
+        results: omnibar.results.map((item) => ({ label: item.label })),
+      };
+    },
+
+    /** Run an editor command via the omnibar when the command is visible */
+    async run_editor_command({ command }) {
+      const omnibar = await openOmnibar(command);
+      if (!omnibar.ok) {
+        return omnibar;
+      }
+
+      const match = omnibar.results.find((item) => normalizeFileName(item.label).includes(normalizeFileName(command)));
+      if (!match) {
+        return {
+          error: `Command not found: ${command}`,
+          results: omnibar.results.map((item) => item.label),
+        };
+      }
+
+      match.element.click();
+      return {
+        ran: true,
+        command: match.label,
+      };
     },
 
     /** Toggle one of the main sidebar panels */

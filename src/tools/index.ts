@@ -6,11 +6,13 @@ import { registerPenActionTools } from "./pen-actions.js";
 import { registerSettingsTools } from "./settings.js";
 import { registerApiTools } from "./api.js";
 import { registerTabTools } from "./tabs.js";
+import { registerRoadmapTools } from "./roadmap.js";
 
 export function registerAllTools(server: McpServer): void {
   registerAuthTools(server);
   registerTabTools(server);
   registerFileTools(server);
+  registerRoadmapTools(server);
   registerPenCrudTools(server);
   registerPenActionTools(server);
   registerSettingsTools(server);
