@@ -72,7 +72,7 @@ The extension icon opens a dropdown with:
 - **Status indicator** — green (connected), yellow (connecting), grey (off)
 - **Event log** — scrollable list showing commands received, results sent, errors
 
-## Tools (22 total)
+## Tools (32 total)
 
 ### Status & Session (2 tools)
 
@@ -87,6 +87,21 @@ The extension icon opens a dropdown with:
 |------|-------------|
 | `list_tabs` | List all open CodePen tabs and show which one MCP will target |
 | `switch_tab` | Select which open CodePen tab MCP commands should target |
+
+### File-Aware Editor & Workspace (10 tools)
+
+| Tool | Description |
+|------|-------------|
+| `list_files` | List files visible in the current CodePen file tree |
+| `list_open_tabs` | List editor tabs open inside the selected CodePen tab |
+| `get_active_file` | Return the file currently focused in the editor |
+| `set_active_file` | Focus a specific file by name |
+| `open_file_tab` | Open a file into the editor tab strip |
+| `read_file` | Read a specific file by name |
+| `update_file` | Replace the content of a specific file by name |
+| `toggle_panel` | Open or close Files, Assets, Settings, and other sidebar panels |
+| `get_preview_url` | Return the best available preview URL |
+| `copy_share_links` | Return editor, details, full-page, debug, and preview links |
 
 ### Pen CRUD (6 tools)
 
@@ -145,6 +160,7 @@ CodePenMCP/
 │   └── tools/
 │       ├── index.ts            # Tool registration barrel
 │       ├── auth.ts             # status, close
+│       ├── files.ts            # file-aware editor and workspace tools
 │       ├── pen-crud.ts         # create, open, read, update, save, get_url
 │       ├── pen-actions.ts      # run, fork, export, screenshot, console
 │       ├── settings.ts         # preprocessors, resources, metadata, layout
