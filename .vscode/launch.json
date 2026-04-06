@@ -6,7 +6,7 @@
       "type": "node",
       "request": "launch",
       "program": "${workspaceFolder}/dist/index.js",
-      "preLaunchTask": "npm: build",
+      "preLaunchTask": "build",
       "outFiles": ["${workspaceFolder}/dist/**/*.js"],
       "sourceMaps": true,
       "console": "integratedTerminal",
@@ -32,7 +32,7 @@
       "request": "launch",
       "runtimeArgs": ["--import", "tsx"],
       "program": "${workspaceFolder}/test/client.ts",
-      "preLaunchTask": "npm: build",
+      "preLaunchTask": "build",
       "sourceMaps": true,
       "console": "integratedTerminal",
       "env": {
@@ -46,7 +46,7 @@
       "runtimeArgs": ["--import", "tsx"],
       "program": "${workspaceFolder}/test/client.ts",
       "args": ["--list"],
-      "preLaunchTask": "npm: build",
+      "preLaunchTask": "build",
       "sourceMaps": true,
       "console": "integratedTerminal"
     },
@@ -69,19 +69,6 @@
       "timeout": 30000
     },
     {
-      "name": "MCP Server (for compound)",
-      "type": "node",
-      "request": "launch",
-      "program": "${workspaceFolder}/dist/index.js",
-      "preLaunchTask": "build:all",
-      "outFiles": ["${workspaceFolder}/dist/**/*.js"],
-      "sourceMaps": true,
-      "console": "integratedTerminal",
-      "env": {
-        "NODE_ENV": "development"
-      }
-    },
-    {
       "name": "Attach to Process",
       "type": "node",
       "request": "attach",
@@ -93,7 +80,7 @@
   "compounds": [
     {
       "name": "Full Debug (Server + Edge)",
-      "configurations": ["MCP Server (for compound)", "Edge + Extension"],
+      "configurations": ["Debug MCP Server", "Edge + Extension"],
       "stopAll": true
     }
   ]
