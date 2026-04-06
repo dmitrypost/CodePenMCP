@@ -5,6 +5,8 @@
 }
 
 body {
+  display: flex;
+  flex-direction: column;
   width: 320px;
   max-height: 480px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
@@ -191,7 +193,8 @@ body {
 }
 
 .log {
-  max-height: 306px;
+  flex: 1 1 auto;
+  min-height: 180px;
   overflow-y: auto;
   padding: 4px 0;
 }
@@ -238,3 +241,27 @@ body {
 .log-entry.warn { color: #ffdd57; }
 .log-entry.error { color: #e94560; }
 .log-entry.cmd { color: #47cf73; }
+
+/* ─── Footer ─────────────────────────────────────────────────────────────── */
+
+.footer {
+  display: flex;
+  justify-content: center;
+  padding: 10px 14px 12px;
+  border-top: 1px solid #0f3460;
+  background: rgba(15, 24, 40, 0.7);
+}
+
+.repo-link {
+  color: #8fa1bb;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  text-decoration: none;
+  transition: color 0.2s ease, text-shadow 0.2s ease;
+}
+
+.repo-link:hover {
+  color: #47cf73;
+  text-shadow: 0 0 10px rgba(71, 207, 115, 0.25);
+}
