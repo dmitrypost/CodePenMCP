@@ -1,0 +1,15 @@
+{
+  "servers": {
+    "codePenMcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "tsx",
+        "${workspaceFolder}/src/index.ts"
+      ],
+      "dev": {
+        "watch": "${workspaceFolder}/src/**/*.ts"
+      }
+    }
+  }
+}

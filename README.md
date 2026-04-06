@@ -272,6 +272,10 @@ Expected behavior:
 
 ## MCP Client Configuration
 
+For VS Code workspace usage, this repo now includes [`.vscode/mcp.json`](.vscode/mcp.json). After dependencies are installed, VS Code can start the server directly from the workspace configuration.
+
+That workspace config runs the TypeScript entrypoint through `npx tsx`, so it does not depend on a prebuilt `dist/` folder.
+
 Example MCP configuration:
 
 ```json
