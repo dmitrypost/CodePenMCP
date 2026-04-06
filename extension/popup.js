@@ -23,7 +23,7 @@ function updateUI(status) {
   };
 
   toggleSwitch.checked = currentStatus.enabled;
-  toggleLabel.textContent = currentStatus.enabled ? "ON" : "OFF";
+  toggleLabel.textContent = currentStatus.enabled ? "On" : "Off";
   toggleLabel.className = "toggle-label" + (currentStatus.enabled ? " on" : "");
 
   statusDot.className = "status-dot" + (currentStatus.connected ? " connected" : currentStatus.enabled ? " connecting" : "");

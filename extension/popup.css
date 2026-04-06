@@ -9,7 +9,9 @@ body {
   max-height: 480px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
-  background: #1a1a2e;
+  background:
+    radial-gradient(circle at top, rgba(71, 207, 115, 0.14), transparent 42%),
+    linear-gradient(180deg, #1a2338 0%, #121a2b 100%);
   color: #e0e0e0;
   overflow: hidden;
 }
@@ -20,15 +22,15 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
-  background: #16213e;
+  padding: 14px;
+  background: rgba(15, 24, 40, 0.86);
   border-bottom: 1px solid #0f3460;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .logo {
@@ -36,28 +38,48 @@ body {
   color: #1a1a2e;
   font-weight: 800;
   font-size: 13px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  letter-spacing: -0.5px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  letter-spacing: -0.4px;
+  box-shadow: 0 8px 18px rgba(71, 207, 115, 0.2);
+}
+
+.title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .title {
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: 700;
+  font-size: 15px;
   color: #fff;
 }
 
+.subtitle {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: #8bb4d9;
+}
+
+.header-controls {
+  display: flex;
+  align-items: center;
+}
+
 .status-dot {
-  width: 10px;
-  height: 10px;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
   border-radius: 50%;
   background: #555;
-  transition: background 0.3s;
+  transition: background 0.3s, box-shadow 0.3s;
 }
 
 .status-dot.connected {
   background: #47cf73;
-  box-shadow: 0 0 6px #47cf7388;
+  box-shadow: 0 0 8px #47cf7388;
 }
 
 .status-dot.connecting {
@@ -70,21 +92,11 @@ body {
   50% { opacity: 0.4; }
 }
 
-/* ─── Toggle Row ─────────────────────────────────────────────────────────── */
-
-.toggle-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-bottom: 1px solid #0f3460;
-}
-
 .toggle {
   position: relative;
   display: inline-block;
-  width: 40px;
-  height: 22px;
+  width: 58px;
+  height: 28px;
 }
 
 .toggle input {
@@ -95,52 +107,55 @@ body {
 
 .slider {
   position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   cursor: pointer;
   inset: 0;
-  background: #333;
-  border-radius: 22px;
-  transition: 0.3s;
-}
-
-.slider::before {
-  content: "";
-  position: absolute;
-  height: 16px;
-  width: 16px;
-  left: 3px;
-  bottom: 3px;
-  background: #888;
-  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(139, 180, 217, 0.28);
+  border-radius: 999px;
+  padding: 0 9px;
   transition: 0.3s;
 }
 
 .toggle input:checked + .slider {
-  background: #0f3460;
-}
-
-.toggle input:checked + .slider::before {
-  transform: translateX(18px);
-  background: #47cf73;
+  background: rgba(15, 52, 96, 0.95);
+  border-color: rgba(71, 207, 115, 0.45);
 }
 
 .toggle-label {
   font-weight: 600;
-  font-size: 12px;
+  font-size: 10px;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: #888;
+  letter-spacing: 0.8px;
+  color: #7d8ca3;
+  transition: color 0.3s, order 0.3s, text-align 0.3s;
+  flex: 1 1 auto;
+  text-align: right;
+  order: 2;
 }
 
 .toggle-label.on {
   color: #47cf73;
+  text-align: left;
+  order: 0;
+}
+
+.toggle input:checked + .slider .status-dot {
+  order: 2;
+}
+
+.toggle input:not(:checked) + .slider .status-dot {
+  order: 0;
 }
 
 /* ─── Info Row ───────────────────────────────────────────────────────────── */
 
 .info-row {
-  padding: 8px 14px;
+  padding: 9px 14px;
   font-size: 11px;
-  color: #666;
+  color: #8fa1bb;
   border-bottom: 1px solid #0f3460;
 }
 
@@ -156,7 +171,7 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: #888;
-  background: #16213e;
+  background: rgba(15, 24, 40, 0.7);
 }
 
 .btn-clear {
@@ -176,11 +191,26 @@ body {
 }
 
 .log {
-  max-height: 280px;
+  max-height: 306px;
   overflow-y: auto;
   padding: 4px 0;
-  scrollbar-width: thin;
-  scrollbar-color: #333 transparent;
+}
+
+.log::-webkit-scrollbar {
+  width: 8px;
+}
+
+.log::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.log::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 999px;
+}
+
+.log::-webkit-scrollbar-thumb:hover {
+  background: #44506a;
 }
 
 .log-empty {

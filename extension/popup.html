@@ -3,24 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MCP Bridge</title>
+  <title>CodePen MCP</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
   <div class="header">
     <div class="brand">
       <span class="logo">CP</span>
-      <span class="title">MCP Bridge</span>
+      <div class="title-group">
+        <span class="title">CodePen MCP</span>
+        <span class="subtitle">Extension Bridge</span>
+      </div>
     </div>
-    <div class="status-dot" id="statusDot"></div>
-  </div>
-
-  <div class="toggle-row">
-    <label class="toggle">
-      <input aria-label="On/OFF" type="checkbox" id="toggleSwitch" />
-      <span class="slider"></span>
-    </label>
-    <span id="toggleLabel" class="toggle-label">OFF</span>
+    <div class="header-controls">
+      <label class="toggle">
+        <input aria-label="On/OFF" type="checkbox" id="toggleSwitch" />
+        <span class="slider">
+          <span id="toggleLabel" class="toggle-label">Off</span>
+          <span class="status-dot" id="statusDot"></span>
+        </span>
+      </label>
+    </div>
   </div>
 
   <div class="info-row" id="connInfo">Disconnected</div>
