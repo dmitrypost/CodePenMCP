@@ -2,12 +2,14 @@
   "name": "codepen-mcp",
   "version": "2.0.0",
   "description": "MCP server for CodePen via Chrome extension bridge (SignalR)",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "codepen-mcp": "./dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "NOTICE"
   ],
   "scripts": {
     "build": "tsc",
