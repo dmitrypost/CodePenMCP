@@ -2061,6 +2061,8 @@
         y: rect.y,
         width: rect.width,
         height: rect.height,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
         note: "Use chrome.tabs.captureVisibleTab in service worker for actual screenshot",
       };
     },

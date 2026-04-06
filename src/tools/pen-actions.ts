@@ -76,11 +76,17 @@ export function registerPenActionTools(server: McpServer): void {
     "screenshot",
     {
       description:
-        "Take a screenshot of the CodePen tab. Returns the image as base64 PNG.",
-      inputSchema: {},
+        "Take a screenshot of the CodePen tab or just its preview area. Returns the image as base64 PNG.",
+      inputSchema: {
+        area: z
+          .enum(["tab", "preview"])
+          .optional()
+          .default("tab")
+          .describe("Capture the full CodePen tab or crop to the preview area"),
+      },
     },
-    async () => {
-      const result = await execute("screenshot");
+    async ({ area }) => {
+      const result = await execute("screenshot", { area });
       if (result.error) {
         return textContent(`Screenshot failed: ${result.error}`);
       }

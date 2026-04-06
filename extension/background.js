@@ -487,6 +487,84 @@ async function injectContentScript(tabId) {
   });
 }
 
+function isMissingReceiverError(err) {
+  return String(err?.message || err).includes("Receiving end does not exist");
+}
+
+async function getScreenshotDataUrl(blob) {
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error || new Error("Failed to read screenshot blob."));
+    reader.onloadend = () => resolve(reader.result);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function requestPreviewBounds(tabId) {
+  try {
+    return await sendMessageToTab(tabId, "screenshot", { area: "preview" });
+  } catch (err) {
+    if (!isMissingReceiverError(err)) {
+      throw err;
+    }
+
+    await injectContentScript(tabId);
+    return await sendMessageToTab(tabId, "screenshot", { area: "preview" });
+  }
+}
+
+async function cropScreenshotToBounds(dataUrl, bounds) {
+  const response = await fetch(dataUrl);
+  const blob = await response.blob();
+  const bitmap = await createImageBitmap(blob);
+
+  const viewportWidth = Number(bounds.viewportWidth) || bitmap.width;
+  const viewportHeight = Number(bounds.viewportHeight) || bitmap.height;
+  const scaleX = bitmap.width / viewportWidth;
+  const scaleY = bitmap.height / viewportHeight;
+
+  const sourceX = Math.max(0, Math.round(Number(bounds.x || 0) * scaleX));
+  const sourceY = Math.max(0, Math.round(Number(bounds.y || 0) * scaleY));
+  const sourceWidth = Math.max(1, Math.round(Number(bounds.width || 0) * scaleX));
+  const sourceHeight = Math.max(1, Math.round(Number(bounds.height || 0) * scaleY));
+
+  const cropWidth = Math.max(1, Math.min(sourceWidth, bitmap.width - sourceX));
+  const cropHeight = Math.max(1, Math.min(sourceHeight, bitmap.height - sourceY));
+
+  const canvas = new OffscreenCanvas(cropWidth, cropHeight);
+  const context = canvas.getContext("2d");
+  if (!context) {
+    throw new Error("Unable to create screenshot canvas context.");
+  }
+
+  context.drawImage(
+    bitmap,
+    sourceX,
+    sourceY,
+    cropWidth,
+    cropHeight,
+    0,
+    0,
+    cropWidth,
+    cropHeight,
+  );
+
+  const croppedBlob = await canvas.convertToBlob({ type: "image/png" });
+  return await getScreenshotDataUrl(croppedBlob);
+}
+
+async function resolveScreenshotTab() {
+  const tabs = await listCodePenTabs();
+  const screenshotTab = tabs.find((candidate) => candidate?.id && isCodePenUrl(candidate.url));
+
+  if (!screenshotTab?.id || typeof screenshotTab.windowId !== "number") {
+    return null;
+  }
+
+  await selectCodePenTab(screenshotTab.id, true);
+  return await chrome.tabs.get(screenshotTab.id);
+}
+
 async function sendToContent(command, args) {
   if (command === "list_tabs") {
     return { tabs: await listCodePenTabSummaries() };
@@ -523,10 +601,28 @@ async function sendToContent(command, args) {
 
   if (command === "screenshot") {
     try {
-      const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+      const screenshotTab = await resolveScreenshotTab();
+      if (!screenshotTab?.id || typeof screenshotTab.windowId !== "number") {
+        return { error: "Screenshot requires a selected or available CodePen tab." };
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      const dataUrl = await chrome.tabs.captureVisibleTab(screenshotTab.windowId, {
         format: "png",
       });
-      return { image: dataUrl };
+
+      if (args.area === "preview") {
+        const bounds = await requestPreviewBounds(screenshotTab.id);
+        if (bounds?.error) {
+          return { error: `Preview screenshot failed: ${bounds.error}` };
+        }
+
+        const previewDataUrl = await cropScreenshotToBounds(dataUrl, bounds);
+        return { image: previewDataUrl, tabId: screenshotTab.id, area: "preview" };
+      }
+
+      return { image: dataUrl, tabId: screenshotTab.id, area: "tab" };
     } catch (err) {
       return { error: `Screenshot failed: ${err.message}` };
     }
