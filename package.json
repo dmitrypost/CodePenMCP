@@ -2,6 +2,10 @@
   "name": "codepen-mcp",
   "version": "2.0.0",
   "description": "MCP server for CodePen via Chrome extension bridge (SignalR)",
+  "extension": {
+    "name": "CodePen MCP Bridge",
+    "description": "Connects CodePen editor to MCP server for AI-assisted coding"
+  },
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -16,11 +20,15 @@
     "dev": "tsc --watch",
     "start": "node dist/index.js",
     "clean": "rimraf dist",
-    "build:ext": "node -e \"const fs=require('fs'); fs.copyFileSync('node_modules/@microsoft/signalr/dist/browser/signalr.min.js','extension/lib/signalr.min.js'); fs.writeFileSync('extension/build.json', JSON.stringify({ buildId: new Date().toISOString() }, null, 2));\" && echo Extension built",
+    "sync:ext-manifest": "node tools/sync-extension-manifest.mjs",
+    "build:ext": "npm run sync:ext-manifest && node -e \"const fs=require('fs'); fs.copyFileSync('node_modules/@microsoft/signalr/dist/browser/signalr.min.js','extension/lib/signalr.min.js'); fs.writeFileSync('extension/build.json', JSON.stringify({ buildId: new Date().toISOString() }, null, 2));\" && echo Extension built",
     "build:all": "npm run build && npm run build:ext",
+    "pack:all": "npm run build && npm run pack:ext",
+    "pack:ext": "npm run build:ext && node tools/pack-extension.mjs",
     "test:client": "tsx test/client.ts",
     "test:list": "tsx test/client.ts --list",
-    "test:call": "tsx test/client.ts --call"
+    "test:call": "tsx test/client.ts --call",
+    "version": "npm run sync:ext-manifest"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -32,6 +40,7 @@
   "devDependencies": {
     "@microsoft/signalr": "^10.0.0",
     "@types/node": "^22.0.0",
+    "archiver": "^7.0.1",
     "rimraf": "^6.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"

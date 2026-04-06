@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CodePen MCP Bridge",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Connects CodePen editor to MCP server for AI-assisted coding",
   "permissions": [
     "activeTab",
@@ -29,7 +29,9 @@
         "https://cdpn.io/*",
         "https://*.cdpn.io/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],

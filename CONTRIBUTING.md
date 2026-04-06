@@ -47,12 +47,23 @@ npm start
 npm run build
 npm run build:ext
 npm run build:all
+npm run pack:all
+npm run pack:ext
+npm version patch
 npm run test:list
 npm run test:client
 npm run test:call -- status
 ```
 
 When a change touches DOM interactions, validate the affected workflow in a real CodePen tab. If the change affects tab routing, file-aware editing, assets, deployment, comments, privacy, or templates, include the exact user flow you tested.
+
+## Release Versioning
+
+Use the GitHub Actions `Release Artifacts` workflow for automatic version increments during release publishing.
+
+- Choose `patch`, `minor`, or `major` on workflow dispatch
+- The workflow runs `npm version`, which updates `package.json`, `package-lock.json`, and the extension manifest version together
+- The generated tag then triggers the artifact build and GitHub release upload
 
 ## How to Raise an Issue
 

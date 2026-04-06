@@ -190,6 +190,30 @@ If you only want the extension-side asset refresh:
 npm run build:ext
 ```
 
+The extension manifest metadata is synced from `package.json` during that build step.
+
+If you want a distributable extension archive:
+
+```bash
+npm run pack:ext
+```
+
+That command refreshes the extension assets and writes a zip archive to `artifacts/codepen-mcp-bridge-<version>.zip` with `manifest.json` at the archive root.
+
+If you want both the server build and the extension package in one step:
+
+```bash
+npm run pack:all
+```
+
+If you want to bump versions cleanly, use npm's version command:
+
+```bash
+npm version patch
+```
+
+That updates `package.json` and `package-lock.json`, then automatically syncs the Chrome extension version in `extension/manifest.json` through the `version` script.
+
 ## Load the Extension
 
 1. Open `chrome://extensions/`
@@ -203,6 +227,34 @@ The popup provides:
 - An ON/OFF connection toggle
 - Connection state feedback
 - A scrolling event log for bridge activity
+
+## Pack the Extension
+
+Run:
+
+```bash
+npm run pack:ext
+```
+
+This produces a zip archive under `artifacts/` that can be unpacked for distribution or uploaded where a Chrome extension zip is required. The archive excludes the local icon-generation helper page and includes the built SignalR client plus `build.json` metadata.
+
+## Release Artifacts
+
+The repo now includes a GitHub Actions workflow at `.github/workflows/release-artifacts.yml`.
+
+- `workflow_dispatch` increments the version, commits it, creates a tag, and starts the tagged release flow
+- pushing a `v*` tag builds artifacts and attaches them to a GitHub release
+
+When you dispatch the workflow, choose `patch`, `minor`, or `major`. The workflow runs `npm version`, which updates:
+
+- `package.json`
+- `package-lock.json`
+- `extension/manifest.json` through the existing sync hook
+
+The workflow publishes:
+
+- the extension zip from `artifacts/`
+- the npm package tarball from `npm pack`
 
 ## Running the MCP Server
 

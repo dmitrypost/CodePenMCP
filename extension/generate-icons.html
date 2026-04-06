@@ -10,29 +10,84 @@
 <script>
 // Open this file in a browser, right-click each image to save
 const sizes = [16, 32, 48, 128];
+
+function drawRoundedRect(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + width - radius, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+  ctx.lineTo(x + width, y + height - radius);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+  ctx.lineTo(x + radius, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
+function fillChevron(ctx, points, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(points[0][0], points[0][1]);
+  for (let index = 1; index < points.length; index += 1) {
+    ctx.lineTo(points[index][0], points[index][1]);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
 sizes.forEach(size => {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  // Background
-  ctx.fillStyle = '#1e1f26';
-  ctx.beginPath();
-  ctx.roundRect(0, 0, size, size, size * 0.18);
+  const background = ctx.createLinearGradient(0, 0, 0, size);
+  background.addColorStop(0, '#121821');
+  background.addColorStop(1, '#0b1017');
+  drawRoundedRect(ctx, 0.5, 0.5, size - 1, size - 1, size * 0.22);
+  ctx.fillStyle = background;
   ctx.fill();
 
-  // CP text
-  ctx.fillStyle = '#47cf73';
-  ctx.font = `bold ${size * 0.42}px system-ui`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('CP', size / 2, size / 2 - size * 0.05);
+  drawRoundedRect(ctx, size * 0.08, size * 0.08, size * 0.84, size * 0.84, size * 0.18);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = Math.max(1, size * 0.04);
+  ctx.stroke();
 
-  // MCP dot
-  ctx.fillStyle = '#ffdd57';
+  fillChevron(ctx, [
+    [size * 0.18, size * 0.5],
+    [size * 0.39, size * 0.28],
+    [size * 0.46, size * 0.35],
+    [size * 0.31, size * 0.5],
+    [size * 0.46, size * 0.65],
+    [size * 0.39, size * 0.72],
+  ], '#7ce577');
+
+  fillChevron(ctx, [
+    [size * 0.82, size * 0.5],
+    [size * 0.61, size * 0.28],
+    [size * 0.54, size * 0.35],
+    [size * 0.69, size * 0.5],
+    [size * 0.54, size * 0.65],
+    [size * 0.61, size * 0.72],
+  ], '#4fc3ff');
+
+  ctx.strokeStyle = '#ffd166';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1.5, size * 0.065);
   ctx.beginPath();
-  ctx.arc(size * 0.75, size * 0.78, size * 0.1, 0, Math.PI * 2);
+  ctx.moveTo(size * 0.52, size * 0.56);
+  ctx.lineTo(size * 0.68, size * 0.72);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffd166';
+  ctx.beginPath();
+  ctx.arc(size * 0.74, size * 0.76, size * 0.09, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#0b1017';
+  ctx.beginPath();
+  ctx.arc(size * 0.74, size * 0.76, size * 0.035, 0, Math.PI * 2);
   ctx.fill();
 
   const img = document.createElement('img');
