@@ -11,6 +11,7 @@ let currentStatus = {
   enabled: false,
   connected: false,
   hubUrl: "",
+  waitingForServer: false,
 };
 let statusPollId = null;
 
@@ -30,6 +31,8 @@ function updateUI(status) {
 
   connInfo.textContent = currentStatus.connected
     ? `Connected to ${currentStatus.hubUrl}`
+    : currentStatus.waitingForServer
+      ? "Waiting for local MCP server..."
     : currentStatus.enabled
       ? "Connecting..."
       : "Disconnected";

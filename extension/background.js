@@ -14,6 +14,7 @@ const KEEPALIVE_INTERVAL = 0.4; // minutes (~24s, under the 30s kill threshold)
 const BUILD_METADATA_URL = chrome.runtime.getURL("build.json");
 const FAST_RETRY_DELAY_MS = 750;
 const RECONNECT_DELAYS_MS = [0, 250, 1000, 2000, 5000];
+const SERVER_WAIT_REASON = "waiting-for-server";
 
 let connection = null;
 let enabled = false;
@@ -29,6 +30,7 @@ let lastConnectedAt = null;
 let lastConnectDurationMs = null;
 let lastDisconnectedAt = null;
 let lastConnectionError = null;
+let reconnectReason = null;
 
 // ─── Logging ────────────────────────────────────────────────────────────────
 
@@ -55,6 +57,7 @@ function getConnectionMetrics() {
     lastConnectDurationMs,
     lastDisconnectedAt,
     lastConnectionError,
+    reconnectReason,
     reconnectScheduled: Boolean(reconnectTimer),
   };
 }
@@ -81,18 +84,34 @@ function clearReconnectTimer() {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
+
+  reconnectReason = null;
 }
 
-function scheduleReconnect(delayMs = FAST_RETRY_DELAY_MS) {
+function scheduleReconnect(delayMs = FAST_RETRY_DELAY_MS, reason = "retry") {
   if (!enabled || reconnectTimer || isConnectionActive(connection)) {
     return;
   }
 
+  reconnectReason = reason;
+
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
+    reconnectReason = null;
     addLog("info", `Retrying connection after ${delayMs}ms`);
     void connect();
   }, delayMs);
+}
+
+function isServerUnavailableError(err) {
+  const message = String(err?.message || err || "").toLowerCase();
+  return message.includes("failed to fetch")
+    || message.includes("fetch failed")
+    || message.includes("connection refused")
+    || message.includes("err_connection_refused")
+    || message.includes("status code '0'")
+    || message.includes("status code 0")
+    || message.includes("networkerror");
 }
 
 async function saveEnabled() {
@@ -283,6 +302,7 @@ async function connect() {
       lastConnectDurationMs = connectAttemptStartedAt
         ? Date.now() - Date.parse(connectAttemptStartedAt)
         : null;
+      reconnectReason = null;
       addLog("info", `Connected to MCP server in ${lastConnectDurationMs ?? 0}ms`);
       broadcastStatus();
     } catch (err) {
@@ -294,6 +314,14 @@ async function connect() {
       if (connection === currentConnection) {
         connection = null;
       }
+
+      if (isServerUnavailableError(err)) {
+        reconnectReason = SERVER_WAIT_REASON;
+        addLog("warn", "MCP server is unavailable. Waiting for the next keep-alive retry.");
+        broadcastStatus();
+        return;
+      }
+
       broadcastStatus();
       scheduleReconnect();
     }
@@ -549,6 +577,7 @@ function getStatus() {
   return {
     enabled,
     connected: connection !== null && connection.state === signalR.HubConnectionState.Connected,
+    waitingForServer: enabled && !connection && reconnectReason === SERVER_WAIT_REASON,
     hubUrl: HUB_URL,
     selectedTabId,
     metrics: getConnectionMetrics(),
@@ -568,9 +597,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     switch (msg.type) {
       case "get-status":
-        if (enabled && !isConnectionActive(connection)) {
-          void connect();
-        }
         return { ...getStatus(), log };
 
       case "toggle":
