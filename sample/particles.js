@@ -12,7 +12,7 @@ function spawnParticle(x, y) {
     radius: 1.2 + Math.random() * 1.6,
     color: pickColor(),
     life: 1,
-    decay: 0.0015 + Math.random() * 0.0015,
+    decay: 0.0015 + Math.random() * 0.00005,
   };
 }
 
