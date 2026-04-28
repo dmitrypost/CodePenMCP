@@ -1,0 +1,28 @@
+{
+  "mapping": {
+    "html": "index.html",
+    "css": "style.css",
+    "js": "script.js"
+  },
+  "preprocessors": {
+    "html": "none",
+    "css": "none",
+    "js": "none"
+  },
+  "externalResources": {},
+  "autoRun": true,
+  "syncDirection": "push",
+  "ignore": [
+    "node_modules",
+    ".git",
+    "dist"
+  ],
+  "lastSync": {
+    "timestamp": "2026-04-28T01:25:14.293Z",
+    "hashes": {
+      "html": "e3b0c44298fc1c14",
+      "css": "e3b0c44298fc1c14",
+      "js": "e3b0c44298fc1c14"
+    }
+  }
+}

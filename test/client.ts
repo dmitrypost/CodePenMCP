@@ -50,6 +50,68 @@ function normalizeToolName(name: string): string {
   return name.startsWith("codepen_") ? name.slice("codepen_".length) : name;
 }
 
+// ─── Tool schema cache + arg hint ────────────────────────────────────────────
+
+type ToolList = Awaited<ReturnType<Client["listTools"]>>["tools"];
+let toolsCache: ToolList | null = null;
+
+async function getTools(client: Client): Promise<ToolList> {
+  if (!toolsCache) {
+    const result = await client.listTools();
+    toolsCache = result.tools;
+  }
+  return toolsCache;
+}
+
+function placeholderFor(type: string | undefined): unknown {
+  switch (type) {
+    case "string": return "...";
+    case "number":
+    case "integer": return 0;
+    case "boolean": return false;
+    case "array": return [];
+    case "object": return {};
+    default: return null;
+  }
+}
+
+async function printExpectedArgs(client: Client, toolName: string): Promise<void> {
+  const normalized = normalizeToolName(toolName);
+  let tools: ToolList;
+  try {
+    tools = await getTools(client);
+  } catch {
+    return;
+  }
+  const tool = tools.find((t) => t.name === normalized || t.name === `codepen_${normalized}`);
+  if (!tool) {
+    console.log(dim(`  (no schema — '${toolName}' is not a registered tool)`));
+    return;
+  }
+
+  const schema = tool.inputSchema as
+    | { properties?: Record<string, { type?: string; description?: string }>; required?: string[] }
+    | undefined;
+  const props = schema?.properties ?? {};
+  const required = new Set(schema?.required ?? []);
+
+  if (Object.keys(props).length === 0) {
+    console.log(dim(`  ${toolName} takes no arguments. Try: ${toolName} {}`));
+    return;
+  }
+
+  console.log(yellow(`  Expected arguments for ${toolName}:`));
+  const example: Record<string, unknown> = {};
+  for (const [key, def] of Object.entries(props)) {
+    const reqMark = required.has(key) ? red("*") : dim("?");
+    const typeStr = def.type ?? "any";
+    const desc = def.description ? dim(` — ${def.description}`) : "";
+    console.log(`    ${reqMark} ${cyan(key)}${dim(`: ${typeStr}`)}${desc}`);
+    if (required.has(key)) example[key] = placeholderFor(def.type);
+  }
+  console.log(dim(`\n  Example: ${toolName} ${JSON.stringify(example)}`));
+}
+
 function getImageExtension(mimeType: string): string {
   switch (mimeType) {
     case "image/png":
@@ -227,6 +289,7 @@ async function repl(client: Client): Promise<void> {
               args = JSON.parse(jsonStr);
             } catch {
               console.log(red("  Invalid JSON. Use: call tool_name {\"key\":\"value\"}"));
+              await printExpectedArgs(client, toolName);
               break;
             }
           }
@@ -258,6 +321,7 @@ async function repl(client: Client): Promise<void> {
                 args = JSON.parse(jsonStr);
               } catch {
                 console.log(red("  Invalid JSON args"));
+                await printExpectedArgs(client, cmd);
                 break;
               }
             }
