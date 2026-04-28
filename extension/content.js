@@ -835,13 +835,33 @@
     return null;
   }
 
+  // CodePen's <cp-codemirror-editor> exposes the CM6 EditorView either directly
+  // on `.editorView` or wrapped one level deeper at `.editorView.view`. Try
+  // both, plus a couple of other names some forks have used.
+  function getCmView(editor) {
+    if (!editor) return null;
+    const candidates = [
+      editor.editorView?.view,
+      editor.editorView,
+      editor.cmView,
+      editor.cm,
+    ];
+    for (const view of candidates) {
+      if (view?.state?.doc && typeof view.state.doc.toString === "function") {
+        return view;
+      }
+    }
+    return null;
+  }
+
   function readEditorElement(editor) {
     if (!editor) {
       return "";
     }
 
-    if (editor.editorView?.state?.doc) {
-      return editor.editorView.state.doc.toString();
+    const view = getCmView(editor);
+    if (view) {
+      return view.state.doc.toString();
     }
 
     const direct = readEditorDom(editor);
@@ -862,11 +882,12 @@
       return false;
     }
 
-    if (editor.editorView?.dispatch && editor.editorView.state?.doc) {
-      editor.editorView.dispatch({
+    const view = getCmView(editor);
+    if (view && typeof view.dispatch === "function") {
+      view.dispatch({
         changes: {
           from: 0,
-          to: editor.editorView.state.doc.length,
+          to: view.state.doc.length,
           insert: code,
         },
       });

@@ -487,6 +487,104 @@ async function injectContentScript(tabId) {
   });
 }
 
+// CodePen's <cp-codemirror-editor> exposes the CM6 EditorView as a JS object
+// expando (.editorView / .editorView.view). Those are page-world properties,
+// invisible from the content script's isolated world. Run reads/writes in
+// MAIN world so we can reach them.
+
+const PAGE_PANEL_TO_FILE = { html: "index.html", css: "style.css", js: "script.js" };
+
+function pageReadDocs(panelToFile) {
+  function getCmView(host) {
+    const candidates = [host && host.editorView && host.editorView.view, host && host.editorView, host && host.cmView, host && host.cm];
+    for (const v of candidates) {
+      if (v && v.state && v.state.doc && typeof v.state.doc.toString === "function") return v;
+    }
+    return null;
+  }
+  function findHostByFile(file) {
+    const target = String(file).toLowerCase();
+    const hosts = document.querySelectorAll("cp-codemirror-editor");
+    for (const el of hosts) {
+      const id = (el.getAttribute("data-test-id") || "").toLowerCase();
+      if (id === "codemirror-instance-" + target) return el;
+    }
+    for (const el of hosts) {
+      const id = (el.getAttribute("data-test-id") || "").toLowerCase();
+      if (id.endsWith("/" + target) || id.endsWith(target)) return el;
+    }
+    return null;
+  }
+  function readFile(file) {
+    const host = findHostByFile(file);
+    if (!host) return null;
+    const view = getCmView(host);
+    return view ? view.state.doc.toString() : null;
+  }
+  return {
+    html: readFile(panelToFile.html),
+    css: readFile(panelToFile.css),
+    js: readFile(panelToFile.js),
+  };
+}
+
+function pageWriteDocs(payload) {
+  const panelToFile = payload.panelToFile;
+  function getCmView(host) {
+    const candidates = [host && host.editorView && host.editorView.view, host && host.editorView, host && host.cmView, host && host.cm];
+    for (const v of candidates) {
+      if (v && v.state && v.state.doc && typeof v.state.doc.toString === "function") return v;
+    }
+    return null;
+  }
+  function findHostByFile(file) {
+    const target = String(file).toLowerCase();
+    const hosts = document.querySelectorAll("cp-codemirror-editor");
+    for (const el of hosts) {
+      const id = (el.getAttribute("data-test-id") || "").toLowerCase();
+      if (id === "codemirror-instance-" + target) return el;
+    }
+    for (const el of hosts) {
+      const id = (el.getAttribute("data-test-id") || "").toLowerCase();
+      if (id.endsWith("/" + target) || id.endsWith(target)) return el;
+    }
+    return null;
+  }
+  function writeFile(file, content) {
+    const host = findHostByFile(file);
+    if (!host) return false;
+    const view = getCmView(host);
+    if (!view || typeof view.dispatch !== "function") return false;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: String(content) } });
+    return true;
+  }
+  const changed = [];
+  if (typeof payload.html === "string" && writeFile(panelToFile.html, payload.html)) changed.push("html");
+  if (typeof payload.css === "string" && writeFile(panelToFile.css, payload.css)) changed.push("css");
+  if (typeof payload.js === "string" && writeFile(panelToFile.js, payload.js)) changed.push("js");
+  return { changed };
+}
+
+async function readPanelDocsViaPageWorld(tabId) {
+  const [entry] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: pageReadDocs,
+    args: [PAGE_PANEL_TO_FILE],
+  });
+  return entry?.result || { html: null, css: null, js: null };
+}
+
+async function writePanelDocsViaPageWorld(tabId, args) {
+  const [entry] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: pageWriteDocs,
+    args: [{ panelToFile: PAGE_PANEL_TO_FILE, html: args?.html, css: args?.css, js: args?.js }],
+  });
+  return entry?.result || { changed: [] };
+}
+
 function isMissingReceiverError(err) {
   return String(err?.message || err).includes("Receiving end does not exist");
 }
@@ -630,10 +728,41 @@ async function sendToContent(command, args) {
 
   const errors = [];
 
+  async function augmentResponse(tabId, response) {
+    if (command === "read_pen") {
+      try {
+        const docs = await readPanelDocsViaPageWorld(tabId);
+        return {
+          ...response,
+          html: typeof docs.html === "string" ? docs.html : (response?.html ?? ""),
+          css: typeof docs.css === "string" ? docs.css : (response?.css ?? ""),
+          js: typeof docs.js === "string" ? docs.js : (response?.js ?? ""),
+        };
+      } catch (err) {
+        addLog("warn", `read_pen page-world doc fetch failed: ${err.message}`);
+        return response;
+      }
+    }
+    if (command === "update_pen") {
+      try {
+        const result = await writePanelDocsViaPageWorld(tabId, args);
+        return {
+          ...response,
+          changed: result.changed?.length ? result.changed : (response?.changed ?? []),
+        };
+      } catch (err) {
+        addLog("warn", `update_pen page-world write failed: ${err.message}`);
+        return response;
+      }
+    }
+    return response;
+  }
+
   for (const candidate of tabs) {
     try {
       try {
-        const response = await sendMessageToTab(candidate.id, command, args);
+        let response = await sendMessageToTab(candidate.id, command, args);
+        response = await augmentResponse(candidate.id, response);
         if (command !== "read_pen" || hasReadablePenContent(response) || isEditorCodePenPath(candidate.url)) {
           lastReadyTabId = candidate.id;
           selectedTabId = candidate.id;
@@ -648,7 +777,8 @@ async function sendToContent(command, args) {
 
       await injectContentScript(candidate.id);
       await new Promise((resolve) => setTimeout(resolve, 150));
-      const response = await sendMessageToTab(candidate.id, command, args);
+      let response = await sendMessageToTab(candidate.id, command, args);
+      response = await augmentResponse(candidate.id, response);
       if (command !== "read_pen" || hasReadablePenContent(response) || isEditorCodePenPath(candidate.url)) {
         lastReadyTabId = candidate.id;
         selectedTabId = candidate.id;

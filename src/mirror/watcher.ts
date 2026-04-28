@@ -17,6 +17,10 @@ type WatcherState = {
 
 const activeWatchers = new Map<string, WatcherState>();
 
+function normalizeBasename(name: string): string {
+  return path.basename(name).toLowerCase();
+}
+
 export function startWatching(
   dir: string,
   config: MirrorConfig,
@@ -35,6 +39,12 @@ export function startWatching(
 
   activeWatchers.set(dir, state);
 
+  // Build (parentDir → basename → panel) so we can watch each parent
+  // directory once and dispatch by filename. Per-file fs.watch is unreliable
+  // on Windows because atomic saves (write-temp + rename) invalidate the
+  // file-level handle silently.
+  const dirsToWatch = new Map<string, Map<string, Panel>>();
+
   for (const panel of ["html", "css", "js"] as const) {
     const mapping = config.mapping[panel];
     if (!mapping) continue;
@@ -42,24 +52,41 @@ export function startWatching(
     const filenames = isArrayMapping(mapping) ? mapping : [mapping];
 
     for (const filename of filenames) {
-      const filePath = path.join(dir, filename);
+      const filePath = path.resolve(dir, filename);
+      const parent = path.dirname(filePath);
+      const base = normalizeBasename(filePath);
 
-      try {
-        const watcher = fs.watch(filePath, (eventType) => {
-          if (state.stopped || eventType !== "change") return;
-          state.pendingPanels.add(panel);
-          scheduleFlush(dir, state, onSync);
-        });
-
-        watcher.on("error", () => {
-          // Ignore watch errors (e.g. file temporarily deleted on save)
-        });
-
-        state.watchers.push(watcher);
-        console.error(`[mirror] Watching ${filePath}`);
-      } catch {
-        console.error(`[mirror] Could not watch ${filePath} — file may not exist yet`);
+      let parentMap = dirsToWatch.get(parent);
+      if (!parentMap) {
+        parentMap = new Map();
+        dirsToWatch.set(parent, parentMap);
       }
+      parentMap.set(base, panel);
+    }
+  }
+
+  for (const [parent, baseToPanel] of dirsToWatch) {
+    try {
+      const watcher = fs.watch(parent, { persistent: true }, (_eventType, filename) => {
+        if (state.stopped || !filename) return;
+        const base = normalizeBasename(filename.toString());
+        const panel = baseToPanel.get(base);
+        if (!panel) return;
+        state.pendingPanels.add(panel);
+        scheduleFlush(dir, state, onSync);
+      });
+
+      watcher.on("error", (err) => {
+        console.error(`[mirror] Watcher error on ${parent}: ${err.message}`);
+      });
+
+      state.watchers.push(watcher);
+      const watched = [...baseToPanel.keys()].join(", ");
+      console.error(`[mirror] Watching ${parent} for [${watched}]`);
+    } catch (err) {
+      console.error(
+        `[mirror] Could not watch ${parent}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 

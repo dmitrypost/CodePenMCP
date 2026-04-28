@@ -51,22 +51,10 @@
       "console": "integratedTerminal"
     },
     {
-      "name": "Edge + Extension",
-      "type": "msedge",
+      "name": "Build Extension",
+      "type": "node-terminal",
       "request": "launch",
-      "url": "https://codepen.io/editor/pen",
-      "preLaunchTask": "build:ext",
-      "runtimeExecutable": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-      "runtimeArgs": [
-        "--load-extension=${workspaceFolder}/extension",
-        "--auto-open-devtools-for-tabs",
-        "--no-first-run",
-        "--no-default-browser-check"
-      ],
-      "userDataDir": "${workspaceFolder}/.edge-debug-profile",
-      "webRoot": "${workspaceFolder}/extension",
-      "sourceMaps": false,
-      "timeout": 30000
+      "command": "npm run build:ext"
     },
     {
       "name": "Attach to Process",
@@ -75,13 +63,6 @@
       "port": 9229,
       "sourceMaps": true,
       "outFiles": ["${workspaceFolder}/dist/**/*.js"]
-    }
-  ],
-  "compounds": [
-    {
-      "name": "Full Debug (Server + Edge)",
-      "configurations": ["Debug MCP Server", "Edge + Extension"],
-      "stopAll": true
     }
   ]
 }
