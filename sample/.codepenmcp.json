@@ -2,7 +2,15 @@
   "mapping": {
     "html": "index.html",
     "css": "style.css",
-    "js": "script.js"
+    "js": [
+      "colors.js",
+      "field.js",
+      "particles.js",
+      "stars.js",
+      "audio.js",
+      "controls.js",
+      "script.js"
+    ]
   },
   "preprocessors": {
     "html": "none",
@@ -18,9 +26,11 @@
     "dist"
   ],
   "lastSync": {
-    "timestamp": "2026-04-28T13:25:58.509Z",
+    "timestamp": "2026-04-28T14:08:44.120Z",
     "hashes": {
-      "html": "f40e97ba8ad78f50"
+      "html": "6a8c9d0280a137b6",
+      "css": "384d1addcbdd6024",
+      "js": "2b23055cc10a224f"
     }
   }
 }

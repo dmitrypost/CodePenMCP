@@ -1,0 +1,56 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #050310;
+  color: #e8e6f4;
+  font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  background: radial-gradient(ellipse at center, #160a3a 0%, #050310 70%);
+}
+
+.hud {
+  position: fixed;
+  top: 1.25rem;
+  left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  user-select: none;
+}
+
+.badge {
+  font-weight: 700;
+  font-size: 1.4rem;
+  letter-spacing: 0.18em;
+  background: linear-gradient(135deg, #ff79c6, #bd93f9, #8be9fd);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hint,
+.counter {
+  color: rgba(232, 230, 244, 0.55);
+}
+
+.counter span {
+  color: #f1fa8c;
+}
