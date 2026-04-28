@@ -3,7 +3,7 @@
  * with the other panels. */
 
 (() => {
-  const STAR_COUNT = 160;
+  const STAR_COUNT = 260;
   const starCanvas = document.createElement("canvas");
   starCanvas.id = "stars";
   starCanvas.style.cssText =

@@ -315,7 +315,7 @@ Common next calls:
 - `list_tabs` to see which browser tab will be targeted.
 - `switch_tab` if multiple CodePen tabs are open.
 - `list_files` and `get_active_file` for file-aware editing.
-- `read_pen` or `update_pen` for classic panel workflows.
+- `read_pen` or `update_pen` for classic panel workflows. These work on both classic pens at `/pen/<id>` and modern Project Pens at `/editor/<user>/pen/<uuid>` — for the latter, panel content is read and written via a `chrome.scripting.executeScript({ world: "MAIN" })` round-trip into the page-world CodeMirror 6 instances, since those JS objects are not visible from the content script's isolated world.
 
 ## Local Folder Mirror Workflow
 
@@ -324,8 +324,8 @@ The mirror subsystem lets you bind a local folder to a CodePen pen and keep HTML
 Typical flow:
 
 1. Initialize a folder and mapping with `mirror_init`.
-2. Push local files once with `mirror_push` or pull existing pen contents with `mirror_pull`.
-3. Start continuous sync with `mirror_start`.
+2. Start continuous sync with `mirror_start` — it performs an initial push of the current local files before it begins watching, so the pen reflects disk from the moment watching begins.
+3. (Optional) Push or pull on demand with `mirror_push` / `mirror_pull` for one-shot syncs outside the watch loop.
 4. Inspect state with `mirror_status`.
 5. Stop watch mode with `mirror_stop`.
 
@@ -346,8 +346,10 @@ Typical flow:
 
 ### Notes about mirror behavior
 
+- `mirror_start` runs an initial best-effort push before the watcher begins, so the pen is in sync from t=0. If that push fails (no pen yet, bridge offline, empty folder), watching still starts and the failure reason is included in the response.
 - Watch mode uses a lock file to prevent duplicate watchers.
-- Concatenated mappings are supported for panels that should be assembled from multiple files.
+- The watcher observes the parent directories of mapped files (not individual files), which keeps it reliable across editor save modes that write a temp file then rename — including VS Code's atomic save on Windows.
+- Concatenated mappings are supported for panels that should be assembled from multiple files. The JS/CSS panel content is delimited by `/* === filename === */` boundary comments, which `mirror_pull` uses to round-trip the panel back into separate files.
 - HTML content pulled from CodePen is wrapped into a fuller local-file form when needed.
 
 ## Development Commands
@@ -384,8 +386,9 @@ Useful checks:
 - `npm run test:call -- status` verifies the bridge and extension connection.
 - `get_log` returns timestamped bridge and extension logs for reconnect issues.
 - The extension popup log helps track command flow and UI-side failures.
+- In the REPL (`npm run test:client`), if you mistype a tool's JSON arguments the client prints the expected schema (required/optional fields, types, descriptions) plus a paste-ready example call, so you don't have to re-run `list` to remember the shape.
 
-There are also VS Code tasks for `build:all` and `build:ext` in this workspace.
+There are also VS Code tasks for `build:all` and `build:ext` in this workspace, and a `Build Extension` launch entry that runs `npm run build:ext` in the integrated terminal without launching a browser.
 
 ## Project Structure
 

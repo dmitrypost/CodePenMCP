@@ -33,7 +33,6 @@ canvas {
   font-size: 0.85rem;
   letter-spacing: 0.04em;
   pointer-events: none;
-  user-select: none;
 }
 
 .badge {
