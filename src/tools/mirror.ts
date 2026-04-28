@@ -4,12 +4,60 @@ import path from "path";
 import fs from "fs";
 import { execute } from "../bridge.js";
 import { textContent, errorContent } from "../types.js";
-import { loadConfig, saveConfig, initConfig, computeContentHash } from "../mirror/config.js";
+import { loadConfig, saveConfig, initConfig, computeContentHash, type MirrorConfig } from "../mirror/config.js";
 import { mapLocalFiles, detectPreprocessor, wrapHtmlBoilerplate } from "../mirror/mapper.js";
 import { startWatching, stopWatching, isWatching } from "../mirror/watcher.js";
 import { concatenateFiles, splitConcatenated, isArrayMapping } from "../mirror/concatenator.js";
 import { getConsoleOutput, formatConsoleOutput } from "../mirror/console.js";
 import { acquireLock, releaseLock, isLocked } from "../mirror/lockfile.js";
+
+// Push current local files to the bound pen. Used by mirror_push and mirror_start
+// (so a fresh start syncs disk → pen before watching). Mutates config.lastSync
+// and persists it on success.
+async function pushFolderOnce(
+  dir: string,
+  config: MirrorConfig,
+): Promise<{ pushed: string[]; reason?: string }> {
+  if (config.penUrl) {
+    const editorUrl = config.penUrl
+      .replace(/\/full\//, "/pen/")
+      .replace(/\/live\//, "/pen/");
+    await execute("navigate", { url: editorUrl });
+  }
+
+  const files = mapLocalFiles(dir, config);
+  const args: Record<string, string> = {};
+  const hashes: Record<string, string> = {};
+
+  for (const panel of ["html", "css", "js"] as const) {
+    const mapping = config.mapping[panel];
+    if (!mapping) continue;
+
+    if (isArrayMapping(mapping)) {
+      const mf = concatenateFiles(dir, mapping);
+      args[panel] = mf.content;
+      hashes[panel] = mf.hash;
+    } else if (files[panel]) {
+      args[panel] = files[panel]!.content;
+      hashes[panel] = files[panel]!.hash;
+    }
+  }
+
+  if (Object.keys(args).length === 0) {
+    return { pushed: [], reason: "No mapped files found on disk." };
+  }
+
+  await execute("update_pen", args);
+  if (config.autoRun) await execute("run_preview");
+
+  config.lastSync = {
+    timestamp: new Date().toISOString(),
+    hashes,
+  };
+  saveConfig(dir, config);
+
+  return { pushed: Object.keys(args) };
+}
 
 export function registerMirrorTools(server: McpServer): void {
   // ─── mirror_init ─────────────────────────────────────────────────────────────
@@ -182,45 +230,12 @@ export function registerMirrorTools(server: McpServer): void {
       const config = loadConfig(dir);
       if (!config) return errorContent(`No .codepenmcp.json in ${dir} — run mirror_init first.`);
 
-      if (config.penUrl) {
-        const editorUrl = config.penUrl
-          .replace(/\/full\//, "/pen/")
-          .replace(/\/live\//, "/pen/");
-        await execute("navigate", { url: editorUrl });
+      const { pushed, reason } = await pushFolderOnce(dir, config);
+      if (pushed.length === 0) {
+        return errorContent(reason ?? "Nothing was pushed.");
       }
 
-      const files = mapLocalFiles(dir, config);
-      const args: Record<string, string> = {};
-      const hashes: Record<string, string> = {};
-
-      for (const panel of ["html", "css", "js"] as const) {
-        const mapping = config.mapping[panel];
-        if (!mapping) continue;
-
-        if (isArrayMapping(mapping)) {
-          const mf = concatenateFiles(dir, mapping);
-          args[panel] = mf.content;
-          hashes[panel] = mf.hash;
-        } else if (files[panel]) {
-          args[panel] = files[panel]!.content;
-          hashes[panel] = files[panel]!.hash;
-        }
-      }
-
-      if (Object.keys(args).length === 0) {
-        return errorContent("No mapped files found on disk.");
-      }
-
-      await execute("update_pen", args);
-      if (config.autoRun) await execute("run_preview");
-
-      config.lastSync = {
-        timestamp: new Date().toISOString(),
-        hashes,
-      };
-      saveConfig(dir, config);
-
-      let result = `Pushed ${Object.keys(args).join(", ")} to CodePen.`;
+      let result = `Pushed ${pushed.join(", ")} to CodePen.`;
 
       if (config.captureConsole && config.autoRun) {
         // Brief pause to let the preview run
@@ -346,6 +361,20 @@ export function registerMirrorTools(server: McpServer): void {
         return errorContent((err as Error).message);
       }
 
+      // Push current local state once so the pen reflects disk before we
+      // start watching. Best-effort — if the push fails (e.g. no pen yet,
+      // bridge offline), still proceed to watching so subsequent saves can
+      // recover.
+      let pushSummary: string;
+      try {
+        const { pushed, reason } = await pushFolderOnce(dir, config);
+        pushSummary = pushed.length > 0
+          ? `Initial push: ${pushed.join(", ")}.`
+          : `Initial push skipped: ${reason ?? "nothing to push"}.`;
+      } catch (err) {
+        pushSummary = `Initial push failed: ${err instanceof Error ? err.message : String(err)}.`;
+      }
+
       startWatching(dir, config);
 
       const fileList = Object.entries(config.mapping)
@@ -354,7 +383,7 @@ export function registerMirrorTools(server: McpServer): void {
         .join("\n");
 
       return textContent(
-        `Watching ${dir}\nFile mapping:\n${fileList}\nChanges auto-push to: ${config.penUrl ?? "(current open pen)"}`,
+        `${pushSummary}\nWatching ${dir}\nFile mapping:\n${fileList}\nChanges auto-push to: ${config.penUrl ?? "(current open pen)"}`,
       );
     },
   );

@@ -2,7 +2,14 @@
   "mapping": {
     "html": "index.html",
     "css": "style.css",
-    "js": "script.js"
+    "js": [
+      "config.js",
+      "ripple.js",
+      "grid.js",
+      "render.js",
+      "controls.js",
+      "script.js"
+    ]
   },
   "preprocessors": {
     "html": "none",
@@ -16,11 +23,5 @@
     "node_modules",
     ".git",
     "dist"
-  ],
-  "lastSync": {
-    "timestamp": "2026-04-28T13:25:58.509Z",
-    "hashes": {
-      "html": "f40e97ba8ad78f50"
-    }
-  }
+  ]
 }
