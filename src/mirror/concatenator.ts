@@ -57,6 +57,8 @@ export function splitConcatenated(content: string, files: string[]): Record<stri
     // Trim the leading newline that follows the comment
     let body = content.slice(start, end);
     if (body.startsWith("\n")) body = body.slice(1);
+    // Non-last sections are followed by the "\n" separator added by concatenateFiles
+    if (i + 1 < sections.length && body.endsWith("\n")) body = body.slice(0, -1);
     result[filename] = body;
   }
 
