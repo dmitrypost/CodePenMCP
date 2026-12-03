@@ -521,10 +521,20 @@ function pageReadDocs(panelToFile) {
     const view = getCmView(host);
     return view ? view.state.doc.toString() : null;
   }
+  // Classic (CodeMirror 5) editor: window.CP.editors[panel].editor is the CM5 instance.
+  function readClassic(panel) {
+    const e = window.CP && window.CP.editors && window.CP.editors[panel];
+    const cm = e && e.editor;
+    return cm && typeof cm.getValue === "function" ? cm.getValue() : null;
+  }
+  function readPanel(panel) {
+    const v = readFile(panelToFile[panel]);
+    return v !== null ? v : readClassic(panel);
+  }
   return {
-    html: readFile(panelToFile.html),
-    css: readFile(panelToFile.css),
-    js: readFile(panelToFile.js),
+    html: readPanel("html"),
+    css: readPanel("css"),
+    js: readPanel("js"),
   };
 }
 
@@ -558,10 +568,21 @@ function pageWriteDocs(payload) {
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: String(content) } });
     return true;
   }
+  // Classic (CodeMirror 5) editor: window.CP.editors[panel].editor is the CM5 instance.
+  function writeClassic(panel, content) {
+    const e = window.CP && window.CP.editors && window.CP.editors[panel];
+    const cm = e && e.editor;
+    if (!cm || typeof cm.setValue !== "function") return false;
+    cm.setValue(String(content));
+    return true;
+  }
+  function writePanel(panel, content) {
+    return writeFile(panelToFile[panel], content) || writeClassic(panel, content);
+  }
   const changed = [];
-  if (typeof payload.html === "string" && writeFile(panelToFile.html, payload.html)) changed.push("html");
-  if (typeof payload.css === "string" && writeFile(panelToFile.css, payload.css)) changed.push("css");
-  if (typeof payload.js === "string" && writeFile(panelToFile.js, payload.js)) changed.push("js");
+  for (const panel of ["html", "css", "js"]) {
+    if (typeof payload[panel] === "string" && writePanel(panel, payload[panel])) changed.push(panel);
+  }
   return { changed };
 }
 
@@ -748,7 +769,7 @@ async function sendToContent(command, args) {
         const result = await writePanelDocsViaPageWorld(tabId, args);
         return {
           ...response,
-          changed: result.changed?.length ? result.changed : (response?.changed ?? []),
+          changed: [...new Set([...(response?.changed ?? []), ...(result.changed ?? [])])],
         };
       } catch (err) {
         addLog("warn", `update_pen page-world write failed: ${err.message}`);
