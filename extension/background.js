@@ -586,6 +586,49 @@ function pageWriteDocs(payload) {
   return { changed };
 }
 
+// Single-file read/write by project file name (modern Project Pen editor).
+function pageReadFile(file) {
+  const target = String(file).toLowerCase();
+  const hosts = Array.from(document.querySelectorAll("cp-codemirror-editor"));
+  const host =
+    hosts.find((el) => (el.getAttribute("data-test-id") || "").toLowerCase() === "codemirror-instance-" + target) ||
+    hosts.find((el) => (el.getAttribute("data-test-id") || "").toLowerCase().endsWith("/" + target));
+  if (!host) return { found: false };
+  for (const v of [host.editorView && host.editorView.view, host.editorView, host.cmView, host.cm]) {
+    if (v && v.state && v.state.doc && typeof v.state.doc.toString === "function") {
+      return { found: true, content: v.state.doc.toString() };
+    }
+  }
+  return { found: false };
+}
+
+function pageWriteFile(payload) {
+  const target = String(payload.file).toLowerCase();
+  const hosts = Array.from(document.querySelectorAll("cp-codemirror-editor"));
+  const host =
+    hosts.find((el) => (el.getAttribute("data-test-id") || "").toLowerCase() === "codemirror-instance-" + target) ||
+    hosts.find((el) => (el.getAttribute("data-test-id") || "").toLowerCase().endsWith("/" + target));
+  if (!host) return { written: false };
+  for (const v of [host.editorView && host.editorView.view, host.editorView, host.cmView, host.cm]) {
+    if (v && v.state && v.state.doc && typeof v.dispatch === "function") {
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: String(payload.content) } });
+      // CodeMirror normalizes \r\n to \n, so compare with line endings normalized.
+      return { written: v.state.doc.toString() === String(payload.content).replace(/\r\n/g, "\n") };
+    }
+  }
+  return { written: false };
+}
+
+async function readFileViaPageWorld(tabId, file) {
+  const [entry] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: pageReadFile, args: [file] });
+  return entry?.result || { found: false };
+}
+
+async function writeFileViaPageWorld(tabId, file, content) {
+  const [entry] = await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: pageWriteFile, args: [{ file, content }] });
+  return entry?.result || { written: false };
+}
+
 async function readPanelDocsViaPageWorld(tabId) {
   const [entry] = await chrome.scripting.executeScript({
     target: { tabId },
@@ -763,6 +806,28 @@ async function sendToContent(command, args) {
         addLog("warn", `read_pen page-world doc fetch failed: ${err.message}`);
         return response;
       }
+    }
+    if (command === "read_file" && args?.file) {
+      try {
+        const doc = await readFileViaPageWorld(tabId, response?.file || args.file);
+        if (doc.found) return { ...response, error: undefined, content: doc.content };
+      } catch (err) {
+        addLog("warn", `read_file page-world read failed: ${err.message}`);
+      }
+      return response;
+    }
+    if (command === "update_file" && args?.file && typeof args.content === "string") {
+      try {
+        const res = await writeFileViaPageWorld(tabId, response?.file || args.file, args.content);
+        if (res.written) return { ...response, error: undefined, updated: true, file: response?.file || args.file };
+        // The isolated-world path cannot see page-world editors; don't trust its "updated".
+        if (response?.updated) {
+          return { ...response, updated: false, error: `Could not verify write to ${args.file}: editor not reachable` };
+        }
+      } catch (err) {
+        addLog("warn", `update_file page-world write failed: ${err.message}`);
+      }
+      return response;
     }
     if (command === "update_pen") {
       try {

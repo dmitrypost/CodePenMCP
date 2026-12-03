@@ -26,5 +26,8 @@ mirror_push   # folder = this directory
 
 - `npm test` runs `test/sample.test.ts`, which checks the config, the ordered
   concatenation round-trip, and runs the bundle against a stub DOM.
-- `npm run test:e2e` pushes a copy of this folder to the open CodePen pen and
-  reads it back (needs the extension; see `test/e2e-sample.mjs`).
+- `npm run test:e2e` pushes the sample to the open **Project Pen** at
+  `https://codepen.io/editor/pen` as its three files (`index.html`, `style.css`,
+  and one `script.js` holding the concatenated JS), reads each back, and checks
+  that `script.js` splits back into the original files. It never adds files, so it
+  fits the free plan's 3-file limit (needs the extension; see `test/e2e-sample.mjs`).
