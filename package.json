@@ -25,9 +25,10 @@
     "build:all": "npm run build && npm run build:ext",
     "pack:all": "npm run build && npm run pack:ext",
     "pack:ext": "npm run build:ext && node tools/pack-extension.mjs",
-    "test": "node --import tsx --test test/unit/*.test.ts test/server.test.ts",
-    "test:unit": "node --import tsx --test test/unit/*.test.ts",
-    "test:client":"tsx test/client.ts",
+    "test": "node --import tsx --test test/unit/*.test.ts test/sample.test.ts test/server.test.ts",
+    "test:e2e": "node test/e2e-sample.mjs",
+    "test:unit": "node --import tsx --test test/unit/*.test.ts test/sample.test.ts",
+    "test:client": "tsx test/client.ts",
     "test:list": "tsx test/client.ts --list",
     "test:call": "tsx test/client.ts --call",
     "version": "npm run sync:ext-manifest"

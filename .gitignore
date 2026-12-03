@@ -23,3 +23,6 @@ Desktop.ini
 
 # Downloads from export tool
 *.zip
+
+# Mirror watcher lock (per-process)
+.codepenmcp.lock
