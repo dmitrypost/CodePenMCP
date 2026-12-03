@@ -228,6 +228,12 @@ The popup provides:
 - Connection state feedback
 - A scrolling event log for bridge activity
 
+<p align="center">
+  <img src="docs/extension-popup.png" alt="The CodePen MCP Bridge popup showing the ON toggle, a connected status line and the event log" width="320">
+</p>
+
+<sub>The popup while connected to the bridge. The image was rendered from <code>extension/popup.html</code> with a snapshot of the live event log, because browsers do not let tools capture the toolbar popup directly.</sub>
+
 ## Pack the Extension
 
 Run:
