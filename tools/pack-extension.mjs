@@ -3,7 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import archiver from "archiver";
+import { ZipArchive } from "archiver";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(scriptDir, "..");
@@ -28,7 +28,7 @@ const outputPath = path.join(outputDir, archiveName);
 await mkdir(outputDir, { recursive: true });
 
 const output = fs.createWriteStream(outputPath);
-const archive = archiver("zip", { zlib: { level: 9 } });
+const archive = new ZipArchive({ zlib: { level: 9 } });
 
 const completion = new Promise((resolve, reject) => {
   output.on("close", resolve);

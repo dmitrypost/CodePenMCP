@@ -1135,7 +1135,8 @@
       }
     }, 200);
 
-    return true;
+    // Nothing was verifiably written; report failure so callers don't claim success.
+    return false;
   }
 
   /** Check if we're on a CodePen editor page */
@@ -1182,9 +1183,9 @@
     /** Update one or more editor panels */
     update_pen({ html, css, js }) {
       const changed = [];
-      if (html !== undefined) { setEditorContent("html", html); changed.push("html"); }
-      if (css !== undefined) { setEditorContent("css", css); changed.push("css"); }
-      if (js !== undefined) { setEditorContent("js", js); changed.push("js"); }
+      if (html !== undefined && setEditorContent("html", html)) changed.push("html");
+      if (css !== undefined && setEditorContent("css", css)) changed.push("css");
+      if (js !== undefined && setEditorContent("js", js)) changed.push("js");
       return { changed, url: window.location.href };
     },
 

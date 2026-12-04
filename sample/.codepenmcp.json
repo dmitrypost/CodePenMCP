@@ -3,11 +3,10 @@
     "html": "index.html",
     "css": "style.css",
     "js": [
-      "colors.js",
-      "field.js",
-      "particles.js",
-      "stars.js",
-      "audio.js",
+      "config.js",
+      "ripple.js",
+      "grid.js",
+      "render.js",
       "controls.js",
       "script.js"
     ]
@@ -24,13 +23,5 @@
     "node_modules",
     ".git",
     "dist"
-  ],
-  "lastSync": {
-    "timestamp": "2026-04-28T14:22:58.534Z",
-    "hashes": {
-      "html": "6a8c9d0280a137b6",
-      "css": "62784e26af7b0a83",
-      "js": "b4de42cb52174a4c"
-    }
-  }
+  ]
 }
