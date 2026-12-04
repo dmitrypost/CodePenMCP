@@ -27,6 +27,7 @@
     "pack:ext": "npm run build:ext && node tools/pack-extension.mjs",
     "pretest": "npm run build",
     "test": "node --import tsx --test test/unit/*.test.ts test/sample.test.ts test/server.test.ts",
+    "pretest:e2e": "npm run build",
     "test:e2e": "node test/e2e-sample.mjs",
     "test:unit": "node --import tsx --test test/unit/*.test.ts test/sample.test.ts",
     "test:client": "tsx test/client.ts",
